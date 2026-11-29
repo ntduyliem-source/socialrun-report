@@ -1,6 +1,6 @@
 export const DONE = new Set(['published', 'pending_approval', 'invited', 'boundary', 'surveyed', 'commented']);
 export const ATTENTION = new Set(['failed', 'partial', 'unverified', 'skipped']);
-export const LABELS = {pending:'Chờ đến giờ',running:'Đang chạy',published:'Đã đăng',pending_approval:'Chờ duyệt',invited:'Đã mời',commented:'Đã đăng bình luận',failed:'Worker báo lỗi',partial:'Còn phần chưa thực hiện',unverified:'Thiếu biên nhận gửi',stopped:'Đã dừng',cancelled:'Đã hủy',skipped:'Đã qua giờ chạy',ignored:'Bỏ qua',boundary:'Đã chạy thử',surveyed:'Đã khảo sát'};
+export const LABELS = {pending:'Chờ đến lượt',running:'Đang chạy',published:'Đã đăng',pending_approval:'Chờ duyệt',invited:'Đã mời',commented:'Đã đăng bình luận',failed:'Worker báo lỗi',partial:'Còn phần chưa thực hiện',unverified:'Thiếu biên nhận gửi',stopped:'Đã dừng',cancelled:'Đã hủy',skipped:'Đã qua giờ chạy',ignored:'Bỏ qua',boundary:'Đã chạy thử',surveyed:'Đã khảo sát'};
 export const PLAN_LABELS = {planned:'Chưa bật',armed:'Đang chờ lịch',running:'Đang chạy',paused:'Tạm dừng',stopping:'Đang dừng',stopped:'Đã dừng',attention:'Cần kiểm tra',completed:'Đã kết thúc',completed_with_pending:'Còn việc chưa xong'};
 function followExhausted(task) {
   const r=task.receipt;
@@ -8,7 +8,15 @@ function followExhausted(task) {
     && r.confirmed===true && r.queueExhausted===true && r.invited===r.verified
     && r.shortfall>0 && r.shortfall===r.requested-r.verified;
 }
+const unreadOutcomes = new Set(['stuck_five_days', 'stuck_deferred', 'load_exhausted', 'end_unverified']);
+function incompleteFollow(task) {
+  const progress = task.invitationProgress || task.receipt;
+  return task.action === 'invite_follow' && ['invited','partial'].includes(task.state)
+    && progress?.verified < progress?.requested
+    && (progress.unreadLinks > 0 || task.followLinks?.some(link => unreadOutcomes.has(link.outcome)));
+}
 export function taskLabel(task) {
+  if (incompleteFollow(task)) return 'Chưa kiểm hết người mời';
   if (task.outcome?.label) return task.outcome.label;
   if (followExhausted(task)) {
     const {receipt}=task;
@@ -28,13 +36,16 @@ export function inviteProgress(task) {
     accepted:r?.confirmed ? r.acceptedSampleCount ?? Math.max(0, invited - verified) : 0};
 }
 export function confirmed(task) {
+  if (incompleteFollow(task)) return false;
   return task.outcome?.kind === 'exhausted' || DONE.has(task.state) && (['boundary','surveyed'].includes(task.state) || task.receipt?.confirmed === true);
 }
 export function tasksFor(day) {
   return (day?.employees ?? []).flatMap(employee => employee.tasks.map(task => ({...task,
-    ...(followExhausted(task) ? {state:'invited',errorCode:''} : {}),
+    ...(incompleteFollow(task) ? {state:'partial'} : followExhausted(task) ? {state:'invited',errorCode:''} : {}),
     employee:employee.employee, employeeId:employee.employeeId, planState:employee.state})))
-    .sort((a,b) => a.scheduledAt.localeCompare(b.scheduledAt) || a.employee.localeCompare(b.employee));
+    .sort((a,b) => (a.queueOrder ?? Infinity) - (b.queueOrder ?? Infinity)
+      || (a.scheduledAt || '').localeCompare(b.scheduledAt || '') || (a.position ?? 0) - (b.position ?? 0)
+      || a.employee.localeCompare(b.employee));
 }
 export function summary(tasks) {
   return {total:tasks.length, done:tasks.filter(confirmed).length, approval:tasks.filter(t => confirmed(t) && t.state === 'pending_approval').length,

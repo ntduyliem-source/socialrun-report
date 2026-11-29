@@ -1,4 +1,4 @@
-import {PLAN_LABELS,tasksFor,summary,filtered,tone,taskLabel,inviteProgress,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=6';
+import {tasksFor,filtered,taskLabel,inviteProgress,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=8';
 import {createShortlinksReport} from './shortlinks.js?v=1';
 const $=id=>document.getElementById(id), escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let report=null,config=null,busy=false,filter='all',fetchFailed=false;
@@ -7,9 +7,8 @@ let zazzleView = location.hash === '#zazzle-check-sale' ? 'sales' : 'overview', 
 try { const saved=localStorage.getItem('socialrun-report-timezone');$('timezone').value=['Asia/Ho_Chi_Minh','America/Halifax'].includes(saved)?saved:'Asia/Ho_Chi_Minh'; } catch {}
 const zone=()=>$('timezone').value, fmt=(at,options={})=>at?new Intl.DateTimeFormat('vi-VN',{timeZone:zone(),...options}).format(new Date(at)):'—';
 const clock=at=>fmt(at,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}), date=at=>fmt(at,{day:'2-digit',month:'2-digit'}), full=at=>fmt(at,{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-const n=value=>Number(value||0).toLocaleString('vi-VN'), badge=task=>`<span class="badge ${tone(task.state)}">${escape(taskLabel(task))}</span>`;
+const n=value=>Number(value||0).toLocaleString('vi-VN');
 const empty=message=>`<div class="empty">${escape(message)}</div>`;
-const groupLabel=task=>task.groupContentMissing ? `<span class="group-ghost"><span>${escape(task.group)}</span> <span class="group-ghost-badge"><span aria-hidden="true">⚠</span> Chưa gán kho content</span></span>` : escape(task.group);
 function setOptions(el,items,defaultLabel) {
   const previous=el.value;
   el.innerHTML=(defaultLabel?`<option value="">${escape(defaultLabel)}</option>`:'')+items.map(([value,label])=>`<option value="${escape(value)}">${escape(label)}</option>`).join('');
@@ -23,48 +22,55 @@ function syncStatus() {
   $('snapshot-time').textContent=`Bản cập nhật ${full(report.generatedAt)}`;
 }
 function metric(label,value,hint,extra='') {return `<div class="metric ${extra}"><div class="metric-label">${label}</div><div class="metric-number">${value}</div><div class="metric-hint">${hint}</div></div>`;}
-function renderEmployees(day) {
-  const employees=[...(day?.employees??[])].sort((a,b)=>(a.tasks[0]?.scheduledAt||'').localeCompare(b.tasks[0]?.scheduledAt||'')||a.employee.localeCompare(b.employee));
-  $('employee-count').textContent=n(employees.length);
-  $('employees').innerHTML=employees.length?employees.map(employee=>{
-    const stats=summary(employee.tasks),roles=[...new Set(employee.tasks.map(t=>t.role))],next=employee.tasks.find(t=>t.state==='running')||employee.tasks.find(t=>t.state==='pending'),initials=employee.employee.split(/\s+/).filter(Boolean).slice(0,2).map(s=>s[0]).join('').toUpperCase();
-    const label=employee.state==='completed'&&stats.done<stats.total?'Đã kết thúc · còn lượt chưa xong':PLAN_LABELS[employee.state]||'Cần kiểm tra';
-    return `<article class="employee"><div class="employee-top"><span class="initials">${escape(initials)}</span><div><div class="employee-name">${escape(employee.employee)}</div><div class="employee-roles">${escape(roles.join(' · '))}</div></div><div class="employee-progress">${n(stats.done)}<small>/${n(stats.total)}</small></div></div><div class="progress-track" role="progressbar" aria-label="Tiến độ ${escape(employee.employee)}" aria-valuenow="${stats.done}" aria-valuemin="0" aria-valuemax="${stats.total}"><span style="width:${stats.total?stats.done/stats.total*100:0}%"></span></div><div class="employee-bottom"><span class="badge ${stats.attention?'warm':employee.state==='running'?'running':employee.state==='completed'&&stats.done===stats.total?'good':''}">${escape(label)}</span><span>${stats.invited?`${n(stats.invited)} lời mời`:stats.attention?`${n(stats.attention)} lượt cần xem`:stats.approval?`${n(stats.approval)} chờ duyệt`:'Đã xác nhận '+n(stats.done)+' lượt'}</span></div>${next?`<div class="employee-next"><b>${next.state==='running'?'Đang chạy':'Tiếp theo'} · ${escape(clock(next.scheduledAt))}</b> &nbsp;${escape(next.label)}${next.group?' · '+groupLabel(next):''}</div>`:''}</article>`;
-  }).join(''):empty('Chưa có lịch chạy trong ngày này.');
+function facebookLink(url, label) {
+  if (!/^https:\/\/www\.facebook\.com\//.test(url || '')) return escape(label);
+  return '<a target="_blank" rel="noopener noreferrer" href="' + escape(url) + '">' + escape(label) + '</a>';
 }
+
 function renderFollowLinks(task) {
   if (task.action !== 'invite_follow') return '';
-  const links = task.followLinks ?? [];
-  if (!links.length) return '<p class="detail-note">Chưa có dữ liệu link cho task này.</p>';
-  const rows = links.map(row => {
-    const id = escape(row.postId || 'Mở bài');
-    const link = /^https:\/\/www\.facebook\.com\//.test(row.url ?? '')
-      ? `<a href="${escape(row.url)}" target="_blank" rel="noopener noreferrer">${id}</a>` : id;
-    const reactions = row.reactions == null ? 'Chưa xác minh' : n(row.reactions);
-    const clicks = row.inviteClicks == null ? 'Chưa ghi nhận' : n(row.inviteClicks) + (row.inviteClicksIncomplete ? ' đã ghi nhận' : '');
-    return `<tr><td>${link}</td><td>${escape(row.choice)}</td><td>${reactions}</td><td>${clicks}</td><td>${escape(row.state)}</td><td>${escape(row.stopReason)}</td></tr>`;
+  const links = task.followLinks || [];
+  if (!links.length) return '<p>Chưa ghi nhận link đã xử lý.</p>';
+  const items = links.map(link => {
+    const count = Number.isInteger(link.confirmed)
+      ? n(link.confirmed) + ' đã xác nhận' + (link.confirmedIncomplete ? ' · Còn dữ liệu cũ chưa đối chiếu' : '')
+      : 'Chưa đủ dữ liệu';
+    const pending = link.unresolved ? ' · ' + n(link.unresolved) + ' chờ đối soát' : '';
+    return '<li>' + facebookLink(link.url, link.postId || link.url || 'Bài chưa rõ mã') +
+      ' · ' + count + pending + (link.stopReason ? ' · ' + escape(link.stopReason) : '') + '</li>';
   });
-  return `<div class="follow-links" tabindex="0" role="region" aria-label="Link Invite to Follow"><table><thead><tr><th>ID bài</th><th>Lý do chọn</th><th>Reaction</th><th>Invite đã bấm</th><th>Trạng thái</th><th>Lý do dừng</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  return '<ol class="task-sources">' + items.join('') + '</ol>';
 }
+
 function renderLog(tasks) {
-  const filters={employee:$('employee').value,group:$('group').value,action:$('action').value,status:filter},rows=filtered(tasks,filters),opened=new Set([...$('log').querySelectorAll('details[open]')].map(el=>el.dataset.id));
-  $('clear').hidden=!filters.employee&&!filters.group&&!filters.action&&filter==='all';
-  $('log-count').textContent=rows.length===tasks.length?n(rows.length):`${n(rows.length)}/${n(tasks.length)}`;
-  $('log').innerHTML=rows.length?rows.map(t=>{
-    const r=t.receipt||{},target=t.group||(t.action==='wall_post'?'Wall':t.action==='story'?'Story':''),invite=inviteProgress(t);
-    const notes = [t.outcome?.detail ?? (t.outcome ? '' : t.statusDetail)];
-    if (invite) {
-      notes.push(`${n(invite.invited)}/${n(invite.requested)} lời mời · ${n(invite.verified)} kiểm trực tiếp${invite.accepted ? ' · '+n(invite.accepted)+' theo lô' : ''}`);
-      if (!invite.batch && invite.unresolved) notes.push(`${n(invite.unresolved)} thao tác gửi chưa có phản hồi.`);
+  const filters = {employee:$('employee').value, group:$('group').value, action:$('action').value, status:filter};
+  const rows = filtered(tasks, filters);
+  $('clear').hidden = !filters.employee && !filters.group && !filters.action && filter === 'all';
+  $('log-count').textContent = rows.length === tasks.length ? n(rows.length) : n(rows.length) + '/' + n(tasks.length);
+  if (!rows.length) {
+    $('log').innerHTML = empty(tasks.length ? 'Không có task khớp bộ lọc.' : 'Ngày này chưa có task.');
+    return;
+  }
+  const body = rows.map(task => {
+    const identity = [task.employee, task.role, task.group].filter(Boolean).map(escape).join(' · ');
+    const receipt = task.receipt || {}, progress = inviteProgress(task), lines = [];
+    if (progress) {
+      const follow = task.action === 'invite_follow';
+      const count = follow ? progress.verified : progress.invited;
+      lines.push('<strong>' + n(count) + '/' + n(progress.requested) +
+        (follow ? ' lời mời đã xác nhận' : ' lời mời') + '</strong>');
+      if (progress.unresolved) lines.push(n(progress.unresolved) + ' chờ đối soát');
+      const bySource = (task.followLinks || []).reduce((sum, link) => sum + (link.confirmed || 0), 0);
+      const unassigned = progress.unattributed ?? Math.max(0, count - bySource);
+      if (follow && unassigned) lines.push(n(unassigned) + ' xác nhận chưa gắn được link');
     }
-    if (invite?.skipped || t.followCheck?.skipped) notes.push(`Bỏ qua ${n(invite?.skipped ?? t.followCheck.skipped)} người.`);
-    const chat = t.chatDelivery;
-    if (chat) notes.push(({sent:'Đã gửi chat',queued:'Đang chờ gửi chat',error:'Gửi chat lỗi',cancelled:'Đã hủy gửi chat',not_sent:'Chưa gửi chat'})[chat.state] +
-      (chat.state === 'sent' && chat.at ? ' · '+full(chat.at) : ''));
-    const note = notes.filter(Boolean).join(' · ');
-    const safeUrl=r.url&&/^https:\/\/www\.facebook\.com\//.test(r.url)?r.url:'';
-   return `<details class="log-row${t.groupContentMissing ? ' group-ghost-row' : ''}" data-id="${escape(t.id)}" data-tone="${tone(t.state)==='running'?'':tone(t.state)}"${opened.has(t.id)?' open':''}><summary><time class="log-time" datetime="${escape(t.scheduledAt)}">${escape(clock(t.scheduledAt))}<small class="log-day">${escape(date(t.scheduledAt))}</small></time><div class="log-main"><div class="log-title">${escape(t.employee)} <span class="log-role">/ ${escape(t.role)}</span></div><div class="log-description">${escape(t.label)}${target?' · '+(t.group ? groupLabel(t) : escape(target)):''}${invite?' · '+n(invite.invited)+'/'+n(invite.requested)+' lời mời':''}</div></div><div class="log-outcome">${badge(t)}<span class="expand-arrow" aria-hidden="true">⌄</span></div></summary><div class="log-detail"><div class="detail-item">Thiết bị<strong>${t.engine==='chrome'?'Chrome':t.engine==='ldplayer'?'LDPlayer':'—'}</strong></div><div class="detail-item">Khung giờ<strong>${escape(clock(t.scheduledAt))} – ${escape(clock(t.endsAt))}</strong></div><div class="detail-item">Số lượng<strong>${n(t.quantity)} ${t.action.startsWith('invite_')?'người':'lượt'}</strong></div><div class="detail-item">Số lần chạy<strong>${n(t.attempts)}</strong></div>${t.attempts?`<div class="detail-item">Ghi nhận gần nhất<strong>${escape(full(t.updatedAt))}</strong></div>`:''}${note?`<p class="detail-note">${escape(note)}</p>`:''}${t.errorCode?`<p class="detail-note">Mã lỗi: ${escape(t.errorCode)}</p>`:''}${safeUrl?`<a class="post-link" href="${escape(safeUrl)}" target="_blank" rel="noopener noreferrer">Xem bài trên Facebook ↗</a>`:''}${renderFollowLinks(t)}</div></details>`;
-  }).join(''):empty(tasks.length?'Không có lượt nào khớp bộ lọc.':'Ngày này chưa có công việc.');
+    lines.push(escape(taskLabel(task)));
+    if (task.outcome?.detail) lines.push(escape(task.outcome.detail));
+    if (receipt.url) lines.push(facebookLink(receipt.url, 'Mở bài đã ghi nhận'));
+    return '<tr data-id="' + escape(task.id) + '"><td><strong>' + escape(task.label) + '</strong><div>' +
+      identity + '</div></td><td>' + lines.join(' · ') + renderFollowLinks(task) + '</td></tr>';
+  });
+  $('log').innerHTML = '<table class="task-results"><thead><tr><th scope="col">Task</th><th scope="col">Kết quả</th></tr></thead><tbody>' + body.join('') + '</tbody></table>';
 }
 const reportDate = day => day.split('-').reverse().join('/');
 const sourceWindow = (first, last) => (first && first !== last ? full(first) + ' – ' : '') + full(last);
@@ -215,7 +221,7 @@ function showTab(tab) {
   $('shortlinks-tab').setAttribute('aria-pressed', String(tab === 'shortlinks'));
   $('report-title').textContent = zazzle ? 'Báo cáo Zazzle' : tab === 'shortlinks' ? 'Traffic Shortlinks' : 'Nhật ký công việc';
   $('report-intro').textContent = zazzle ? 'Earnings, Pending và Payment theo ngày.' : tab === 'shortlinks'
-    ? 'Lượt click, nguồn truy cập và traffic của từng link.' : 'Tiến độ từng nhân viên. Kết quả từng lượt chạy.';
+    ? 'Lượt click, nguồn truy cập và traffic của từng link.' : 'Kết quả theo thứ tự trong lịch.';
   if (tab === 'shortlinks') shortlinks.render();
 }
 function render() {
@@ -223,9 +229,7 @@ function render() {
   const previous=$('day').value;
   setOptions($('day'),report.days.map(day=>[day.date,day.date.split('-').reverse().join('/')]));
   if(!previous&&report.days.length)$('day').value=report.days[0].date;
-  const day=report.days.find(d=>d.date===$('day').value),tasks=tasksFor(day),s=summary(tasks);
-  $('summary').innerHTML=metric('ĐÃ HOÀN TẤT',`${n(s.done)}<small>/ ${n(s.total)} lượt</small>`,s.invited?`${n(s.invited)} lời mời đã xác nhận`:'Tính cả bài đã gửi và đang chờ duyệt')+metric('ĐANG CHỜ DUYỆT',n(s.approval),'Bài đã gửi vào group',s.approval?'warning':'')+metric('CẦN XỬ LÝ',n(s.attention),'Xem lý do của mỗi lượt',s.attention?'alert':'')+metric('ĐANG CHẠY',n(s.running),`${n(s.waiting)} lượt chưa hoàn tất`);
-  renderEmployees(day);
+  const day=report.days.find(d=>d.date===$('day').value),tasks=tasksFor(day);
   setOptions($('employee'),[...new Map((day?.employees??[]).map(e=>[e.employeeId,e.employee])).entries()],'Mọi nhân viên');
   const groupLabels = new Map(tasks.map(t=>[t.group||(t.action==='wall_post'?'Wall':t.action==='story'?'Story':t.label),t.groupContentMissing]));
   setOptions($('group'),[...groupLabels.keys()].sort().map(g=>[g,g+(groupLabels.get(g)?' · Chưa gán kho content':'')]),'Mọi nơi đăng');
@@ -242,7 +246,7 @@ async function refresh() {
     fetchFailed=false;$('error').hidden=true;render();
   } catch {
     fetchFailed=true;$('error').textContent=report?'Chưa tải được bản mới. Trang vẫn giữ dữ liệu gần nhất và sẽ tự thử lại.':'Chưa tải được report. Hãy kiểm tra mạng rồi bấm Làm mới; trang sẽ tự thử lại.';$('error').hidden=false;
-    if(report)syncStatus();else{$('sync').className='sync stale';$('sync').innerHTML='<span class="sync-dot"></span><span>Chưa kết nối được dữ liệu report</span>';$('employees').innerHTML=empty('Đang đợi bản report đầu tiên.');}
+    if(report)syncStatus();else{$('sync').className='sync stale';$('sync').textContent='Chưa kết nối được dữ liệu report';$('log').innerHTML=empty('Đang đợi bản report đầu tiên.');}
   } finally {busy=false;$('refresh').disabled=false;}
 }
 $('refresh').addEventListener('click',refresh);

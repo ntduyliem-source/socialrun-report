@@ -16,3 +16,10 @@
 .follow-links th{font-weight:650;white-space:nowrap}
 .follow-links td:nth-child(3),.follow-links td:nth-child(4){font-variant-numeric:tabular-nums;white-space:nowrap}
 .follow-links td a{font-weight:550;text-decoration:underline;text-underline-offset:2px}
+.task-results { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .95rem; }
+.task-results th, .task-results td { padding: .78rem .65rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line, #afb6b080); overflow-wrap: anywhere; }
+.task-results th:first-child { width: 34%; }
+.task-results td div, .task-results td p { margin: .25rem 0 0; }
+.task-results a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }
+.task-sources { margin: .55rem 0 0; padding-inline-start: 1.6rem; }
+.task-sources li + li { margin-top: .35rem; }
