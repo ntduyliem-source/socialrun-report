@@ -1,4 +1,4 @@
-import {tasksFor,filtered,taskLabel,inviteProgress,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=8';
+import {lanePage,tasksFor,filtered,taskLabel,inviteProgress,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=9';
 import {createShortlinksReport} from './shortlinks.js?v=1';
 const $=id=>document.getElementById(id), escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let report=null,config=null,busy=false,filter='all',fetchFailed=false;
@@ -7,6 +7,7 @@ let zazzleView = location.hash === '#zazzle-check-sale' ? 'sales' : 'overview', 
 try { const saved=localStorage.getItem('socialrun-report-timezone');$('timezone').value=['Asia/Ho_Chi_Minh','America/Halifax'].includes(saved)?saved:'Asia/Ho_Chi_Minh'; } catch {}
 const zone=()=>$('timezone').value, fmt=(at,options={})=>at?new Intl.DateTimeFormat('vi-VN',{timeZone:zone(),...options}).format(new Date(at)):'—';
 const clock=at=>fmt(at,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}), date=at=>fmt(at,{day:'2-digit',month:'2-digit'}), full=at=>fmt(at,{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const eventTime=at=>fmt(at,{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 const n=value=>Number(value||0).toLocaleString('vi-VN');
 const empty=message=>`<div class="empty">${escape(message)}</div>`;
 function setOptions(el,items,defaultLabel) {
@@ -225,16 +226,49 @@ function showTab(tab) {
     ? 'Lượt click, nguồn truy cập và traffic của từng link.' : 'Kết quả theo thứ tự trong lịch.';
   if (tab === 'shortlinks') shortlinks.render();
 }
+let laneOffset = 0;
+function renderLanes() {
+  const day = $('day').value, data = report?.liveLanes?.[day];
+  $('lane-pages').hidden = true;
+  $('lanes-updated').textContent = data?.updatedAt ? 'Cập nhật luồng gần nhất · ' + date(data.updatedAt) + ' ' + eventTime(data.updatedAt) : '';
+  if (!data || (!data.lanes.length && !data.capacity && !data.activeLimit)) {
+    $('lanes').textContent = 'Chưa ghi nhận hoạt động luồng cho ngày này.';
+    return;
+  }
+  const page = lanePage(data, laneOffset);
+  laneOffset = page.start;
+  $('lane-pages').hidden = page.count <= 12;
+  $('lanes-previous').disabled = !page.start;
+  $('lanes-next').disabled = page.start + page.rows.length >= page.count;
+  $('lanes').innerHTML = page.rows.map(lane => {
+    const task = lane.task;
+    const progress = task ? [task.requested != null ? n(task.verified) + '/' + n(task.requested) + ' lời mời đã xác nhận' : '',
+      task.unresolved ? n(task.unresolved) + ' chờ đối soát' : '',
+      task.visitedLinks != null ? n(task.visitedLinks) + ' link đã xử lý' : '', task.postId ? 'Bài ' + task.postId : ''].filter(Boolean) : [];
+    const history = lane.events.slice(0, 3).map(e => '<li>' + escape(eventTime(e.at)) + ' · ' + escape(e.text) + '</li>').join('');
+    return '<article class="report-lane"><h3>Luồng ' + n(lane.number) + '</h3>' + (task ?
+      '<strong>' + escape(task.label) + ' · ' + escape(task.employee) + '</strong><p>' +
+      escape([task.role, task.group, task.day !== day ? 'Lịch ' + task.day : ''].filter(Boolean).join(' · ')) +
+      '</p><p>' + escape(task.stage) + '</p><p>' + escape(progress.join(' · ')) + '</p>' :
+      '<p>' + (data.capacity != null && lane.number > data.capacity ? 'Ngoài số luồng hiện tại' : 'Luồng trống') + '</p>') +
+      '<small>' + (lane.updatedAt ? 'Cập nhật cuối · ' + escape(date(lane.updatedAt) + ' ' + eventTime(lane.updatedAt)) : 'Chưa có sự kiện') + '</small>' +
+      (history ? '<ul>' + history + '</ul>' : '') + '</article>';
+  }).join('');
+}
+$('lanes-previous').addEventListener('click', () => { laneOffset -= 12; renderLanes(); });
+$('lanes-next').addEventListener('click', () => { laneOffset += 12; renderLanes(); });
 function render() {
   if(!report)return;
   const previous=$('day').value;
-  setOptions($('day'),report.days.map(day=>[day.date,day.date.split('-').reverse().join('/')]));
-  if(!previous&&report.days.length)$('day').value=report.days[0].date;
+  const dates = [...new Set([...report.days.map(day=>day.date), ...Object.keys(report.liveLanes || {})])].sort().reverse();
+  setOptions($('day'),dates.map(day=>[day,day.split('-').reverse().join('/')]));
+  if(!previous && dates.length)$('day').value=report.liveLanes?.[report.liveDay]?.lanes.some(l => l.task)
+    ? report.liveDay : report.days[0]?.date || dates[0];
   const day=report.days.find(d=>d.date===$('day').value),tasks=tasksFor(day);
   setOptions($('employee'),[...new Map((day?.employees??[]).map(e=>[e.employeeId,e.employee])).entries()],'Mọi nhân viên');
   const groupLabels = new Map(tasks.map(t=>[t.group||(t.action==='wall_post'?'Wall':t.action==='story'?'Story':t.label),t.groupContentMissing]));
   setOptions($('group'),[...groupLabels.keys()].sort().map(g=>[g,g+(groupLabels.get(g)?' · Chưa gán kho content':'')]),'Mọi nơi đăng');
-  renderLog(tasks);renderZazzle();shortlinks.render();syncStatus();
+  renderLanes();renderLog(tasks);renderZazzle();shortlinks.render();syncStatus();
 }
 async function refresh() {
   if(busy)return;busy=true;$('refresh').disabled=true;
@@ -243,6 +277,14 @@ async function refresh() {
     const url=new URL(config.dataUrl,location.href);url.searchParams.set('v',String(Math.floor(Date.now()/30000)));
     const response=await fetch(url,{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000)});if(!response.ok)throw Error();
     const data=await response.json();if(data.schema!==1||!Array.isArray(data.days)||!Number.isFinite(Date.parse(data.generatedAt)))throw Error();
+    if (!data.liveLanes && url.origin === location.origin && url.pathname === '/api/reports/data') {
+      const path = location.port === '5173' ? '/dist/schedule-live.json' : '/schedule-live.json';
+      const mirror = await fetch(path, {cache:'no-store', signal:AbortSignal.timeout(5000)}).then(r => r.ok ? r.json() : null).catch(() => null);
+      if (mirror && Date.now()-Date.parse(mirror.observedAt)<30000) {
+        data.liveLanes=mirror.days;
+        data.liveDay=mirror.liveDay;
+      }
+    }
     if(!report||new Date(data.generatedAt)>=new Date(report.generatedAt))report=data;
     fetchFailed=false;$('error').hidden=true;render();
   } catch {
@@ -269,7 +311,7 @@ $('zazzle-clear').addEventListener('click', () => {
 });
 $('zazzle-prev').addEventListener('click', () => { salesPage--; renderZazzle(); });
 $('zazzle-next').addEventListener('click', () => { salesPage++; renderZazzle(); });
-$('day').addEventListener('change',()=>{ $('employee').value='';$('group').value='';render(); });
+$('day').addEventListener('change',()=>{ laneOffset=0; $('employee').value='';$('group').value='';render(); });
 $('timezone').addEventListener('change',()=>{try{localStorage.setItem('socialrun-report-timezone',zone());}catch{}render();});
 for(const id of ['employee','group','action'])$(id).addEventListener('change',()=>renderLog(tasksFor(report?.days.find(d=>d.date===$('day').value))));
 function chooseFilter(value){filter=value;document.querySelectorAll('[data-filter]').forEach(button=>{const active=button.dataset.filter===value;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));});}

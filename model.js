@@ -167,3 +167,11 @@ export function zazzlePeriod(period, { start = '', end = '' } = {}) {
     total: amountTotal(sales, 'total'), pending: amountTotal(sales, 'pending'), cleared: amountTotal(sales, 'cleared'),
     days: pendingDays, payments: [...payments.values()].reverse() };
 }
+
+export function lanePage(snapshot, offset = 0, size = 12) {
+  const observed = new Map((snapshot?.lanes || []).map(lane => [lane.number, lane]))
+  const count = Math.max(1, snapshot?.capacity ?? snapshot?.activeLimit ?? 0, ...observed.keys())
+  const start = Math.max(0, Math.min(offset, Math.floor((count - 1) / size) * size))
+  return {start, count, rows: Array.from({length: Math.min(size, count - start)}, (_, i) =>
+    observed.get(start + i + 1) || {number: start + i + 1, task: null, events: [], updatedAt: null})}
+}

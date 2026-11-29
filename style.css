@@ -23,3 +23,9 @@
 .task-results a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }
 .task-sources { margin: .55rem 0 0; padding-inline-start: 1.6rem; }
 .task-sources li + li { margin-top: .35rem; }
+
+.report-lanes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px}
+.report-lane{padding:12px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
+.report-lane h3{font-size:14px;margin:0 0 8px}.report-lane p{margin:4px 0}
+.report-lane small,#lanes-updated{color:var(--muted)}.report-lane ul{font-size:12px;list-style:none;padding:8px 0 0;margin:8px 0 0;border-top:1px solid var(--line)}.report-lane p:empty{display:none}
+#lane-pages{margin-top:10px}
