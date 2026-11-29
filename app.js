@@ -36,8 +36,9 @@ function renderFollowLinks(task) {
       ? n(link.confirmed) + ' đã xác nhận' + (link.confirmedIncomplete ? ' · Còn dữ liệu cũ chưa đối chiếu' : '')
       : 'Chưa đủ dữ liệu';
     const pending = link.unresolved ? ' · ' + n(link.unresolved) + ' chờ đối soát' : '';
+    const state = Object.hasOwn(link, 'outcome') && link.state ? ' · ' + escape(link.state) : '';
     return '<li>' + facebookLink(link.url, link.postId || link.url || 'Bài chưa rõ mã') +
-      ' · ' + count + pending + (link.stopReason ? ' · ' + escape(link.stopReason) : '') + '</li>';
+      state + ' · ' + count + pending + (link.stopReason ? ' · ' + escape(link.stopReason) : '') + '</li>';
   });
   return '<ol class="task-sources">' + items.join('') + '</ol>';
 }
