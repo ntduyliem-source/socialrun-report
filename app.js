@@ -1,4 +1,4 @@
-import {lanePage,tasksFor,filtered,taskLabel,inviteProgress,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=9';
+import {activeTasksFor,tasksFor,filtered,taskLabel,inviteProgress,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=10';
 import {createShortlinksReport} from './shortlinks.js?v=1';
 const $=id=>document.getElementById(id), escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let report=null,config=null,busy=false,filter='all',fetchFailed=false;
@@ -44,6 +44,12 @@ function renderFollowLinks(task) {
   return '<ol class="task-sources">' + items.join('') + '</ol>';
 }
 
+function renderTaskEvents(events) {
+  if (!events?.length) return '';
+  return '<ol class="report-task-events">' + events.map(event => '<li><time datetime="' + escape(event.at) + '">' +
+    escape(date(event.at) + ' ' + eventTime(event.at)) + '</time> · Lần ' + n(event.attempt) + ' · ' +
+    escape(event.text) + '</li>').join('') + '</ol>';
+}
 function renderLog(tasks) {
   const filters = {employee:$('employee').value, group:$('group').value, action:$('action').value, status:filter};
   const rows = filtered(tasks, filters);
@@ -53,6 +59,7 @@ function renderLog(tasks) {
     $('log').innerHTML = empty(tasks.length ? 'Không có task khớp bộ lọc.' : 'Ngày này chưa có task.');
     return;
   }
+  const opened = new Set([...$('log').querySelectorAll('details[data-task-log][open]')].map(el => el.dataset.taskLog));
   const body = rows.map(task => {
     const identity = [task.employee, task.role, task.group].filter(Boolean).map(escape).join(' · ');
     const receipt = task.receipt || {}, progress = inviteProgress(task), lines = [];
@@ -69,8 +76,10 @@ function renderLog(tasks) {
     lines.push(escape(taskLabel(task)));
     if (task.outcome?.detail) lines.push(escape(task.outcome.detail));
     if (receipt.url) lines.push(facebookLink(receipt.url, 'Mở bài đã ghi nhận'));
+    const activity = task.activityLog?.length ? '<details data-task-log="' + escape(task.id) + '"' +
+      (opened.has(task.id) ? ' open' : '') + '><summary>Nhật ký task</summary>' + renderTaskEvents(task.activityLog) + '</details>' : '';
     return '<tr data-id="' + escape(task.id) + '"><td><strong>' + escape(task.label) + '</strong><div>' +
-      identity + '</div></td><td>' + lines.join(' · ') + renderFollowLinks(task) + '</td></tr>';
+      identity + '</div></td><td>' + lines.join(' · ') + renderFollowLinks(task) + activity + '</td></tr>';
   });
   $('log').innerHTML = '<table class="task-results"><thead><tr><th scope="col">Task</th><th scope="col">Kết quả</th></tr></thead><tbody>' + body.join('') + '</tbody></table>';
 }
@@ -226,49 +235,60 @@ function showTab(tab) {
     ? 'Lượt click, nguồn truy cập và traffic của từng link.' : 'Kết quả theo thứ tự trong lịch.';
   if (tab === 'shortlinks') shortlinks.render();
 }
-let laneOffset = 0;
-function renderLanes() {
-  const day = $('day').value, data = report?.liveLanes?.[day];
-  $('lane-pages').hidden = true;
-  $('lanes-updated').textContent = data?.updatedAt ? 'Cập nhật luồng gần nhất · ' + date(data.updatedAt) + ' ' + eventTime(data.updatedAt) : '';
-  if (!data || (!data.lanes.length && !data.capacity && !data.activeLimit)) {
-    $('lanes').textContent = 'Chưa ghi nhận hoạt động luồng cho ngày này.';
+let selectedTask = '';
+function renderActiveTasks() {
+  const day = $('day').value;
+  const active = activeTasksFor(report, day);
+  const focused = $('active-task-tabs').contains(document.activeElement);
+  const task = active.find(item => item.id === selectedTask) ?? active[0];
+  selectedTask = task?.id || '';
+  const tabs = $('active-task-tabs');
+  tabs.hidden = !task;
+  tabs.innerHTML = active.map(item => '<button type="button" role="tab" id="report-task-' + escape(item.id) +
+    '" aria-controls="active-task-content" aria-selected="' + (item.id === selectedTask) + '" tabindex="' +
+    (item.id === selectedTask ? 0 : -1) + '" data-task="' + escape(item.id) + '">' +
+    escape([item.employee,item.label,item.role !== item.employee ? item.role : null].filter(Boolean).join(' · ')) + '</button>').join('');
+  if (focused && task) tabs.querySelector('[aria-selected="true"]')?.focus();
+  const content = $('active-task-content');
+  if (!task) {
+    content.removeAttribute('aria-labelledby');
+    content.removeAttribute('role');
+    content.textContent = 'Hiện không có task đang chạy.';
     return;
   }
-  const page = lanePage(data, laneOffset);
-  laneOffset = page.start;
-  $('lane-pages').hidden = page.count <= 12;
-  $('lanes-previous').disabled = !page.start;
-  $('lanes-next').disabled = page.start + page.rows.length >= page.count;
-  $('lanes').innerHTML = page.rows.map(lane => {
-    const task = lane.task;
-    const progress = task ? [task.requested != null ? n(task.verified) + '/' + n(task.requested) + ' lời mời đã xác nhận' : '',
-      task.unresolved ? n(task.unresolved) + ' chờ đối soát' : '',
-      task.visitedLinks != null ? n(task.visitedLinks) + ' link đã xử lý' : '', task.postId ? 'Bài ' + task.postId : ''].filter(Boolean) : [];
-    const history = lane.events.slice(0, 3).map(e => '<li>' + escape(eventTime(e.at)) + ' · ' + escape(e.text) + '</li>').join('');
-    return '<article class="report-lane"><h3>Luồng ' + n(lane.number) + '</h3>' + (task ?
-      '<strong>' + escape(task.label) + ' · ' + escape(task.employee) + '</strong><p>' +
-      escape([task.role, task.group, task.day !== day ? 'Lịch ' + task.day : ''].filter(Boolean).join(' · ')) +
-      '</p><p>' + escape(task.stage) + '</p><p>' + escape(progress.join(' · ')) + '</p>' :
-      '<p>' + (data.capacity != null && lane.number > data.capacity ? 'Ngoài số luồng hiện tại' : 'Luồng trống') + '</p>') +
-      '<small>' + (lane.updatedAt ? 'Cập nhật cuối · ' + escape(date(lane.updatedAt) + ' ' + eventTime(lane.updatedAt)) : 'Chưa có sự kiện') + '</small>' +
-      (history ? '<ul>' + history + '</ul>' : '') + '</article>';
-  }).join('');
+  content.setAttribute('role','tabpanel');
+  content.setAttribute('aria-labelledby','report-task-' + selectedTask);
+  const progress = [task.requested != null ? n(task.verified) + '/' + n(task.requested) + ' lời mời đã xác nhận' : '',
+    task.unresolved ? n(task.unresolved) + ' chờ đối soát' : '',
+    task.visitedLinks != null ? n(task.visitedLinks) + ' bài đã kiểm tra' : ''].filter(Boolean);
+  const identity = [task.group,task.day !== day ? 'Lịch ' + reportDate(task.day) : ''].filter(Boolean);
+  content.innerHTML = '<strong>' + escape(task.stage) + '</strong><p>' + escape([...identity,...progress].join(' · ')) +
+    '</p><small>Cập nhật cuối · ' + escape(date(task.updatedAt) + ' ' + eventTime(task.updatedAt)) +
+    '</small>' + renderTaskEvents(task.events);
 }
-$('lanes-previous').addEventListener('click', () => { laneOffset -= 12; renderLanes(); });
-$('lanes-next').addEventListener('click', () => { laneOffset += 12; renderLanes(); });
+$('active-task-tabs').addEventListener('click', e => {
+  const tab = e.target.closest('button[data-task]');
+  if (tab) { selectedTask = tab.dataset.task; renderActiveTasks(); }
+});
+$('active-task-tabs').addEventListener('keydown', e => {
+  const tabs = [...$('active-task-tabs').querySelectorAll('button')], pos = tabs.indexOf(e.target);
+  if (pos < 0) return;
+  const target = {ArrowRight:(pos + 1) % tabs.length,ArrowLeft:(pos + tabs.length - 1) % tabs.length,Home:0,End:tabs.length-1}[e.key];
+  if (target != null) { e.preventDefault(); selectedTask = tabs[target].dataset.task; renderActiveTasks(); }
+});
+
 function render() {
   if(!report)return;
   const previous=$('day').value;
   const dates = [...new Set([...report.days.map(day=>day.date), ...Object.keys(report.liveLanes || {})])].sort().reverse();
   setOptions($('day'),dates.map(day=>[day,day.split('-').reverse().join('/')]));
-  if(!previous && dates.length)$('day').value=report.liveLanes?.[report.liveDay]?.lanes.some(l => l.task)
+  if(!previous && dates.length)$('day').value=activeTasksFor(report,report.liveDay).length
     ? report.liveDay : report.days[0]?.date || dates[0];
   const day=report.days.find(d=>d.date===$('day').value),tasks=tasksFor(day);
   setOptions($('employee'),[...new Map((day?.employees??[]).map(e=>[e.employeeId,e.employee])).entries()],'Mọi nhân viên');
   const groupLabels = new Map(tasks.map(t=>[t.group||(t.action==='wall_post'?'Wall':t.action==='story'?'Story':t.label),t.groupContentMissing]));
   setOptions($('group'),[...groupLabels.keys()].sort().map(g=>[g,g+(groupLabels.get(g)?' · Chưa gán kho content':'')]),'Mọi nơi đăng');
-  renderLanes();renderLog(tasks);renderZazzle();shortlinks.render();syncStatus();
+  renderActiveTasks();renderLog(tasks);renderZazzle();shortlinks.render();syncStatus();
 }
 async function refresh() {
   if(busy)return;busy=true;$('refresh').disabled=true;
@@ -311,7 +331,7 @@ $('zazzle-clear').addEventListener('click', () => {
 });
 $('zazzle-prev').addEventListener('click', () => { salesPage--; renderZazzle(); });
 $('zazzle-next').addEventListener('click', () => { salesPage++; renderZazzle(); });
-$('day').addEventListener('change',()=>{ laneOffset=0; $('employee').value='';$('group').value='';render(); });
+$('day').addEventListener('change',()=>{ selectedTask=''; $('employee').value='';$('group').value='';render(); });
 $('timezone').addEventListener('change',()=>{try{localStorage.setItem('socialrun-report-timezone',zone());}catch{}render();});
 for(const id of ['employee','group','action'])$(id).addEventListener('change',()=>renderLog(tasksFor(report?.days.find(d=>d.date===$('day').value))));
 function chooseFilter(value){filter=value;document.querySelectorAll('[data-filter]').forEach(button=>{const active=button.dataset.filter===value;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));});}
