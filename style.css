@@ -19,10 +19,17 @@
 .task-results { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .95rem; }
 .task-results th, .task-results td { padding: .78rem .65rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line, #afb6b080); overflow-wrap: anywhere; }
 .task-results th:first-child { width: 34%; }
+.task-results .task-time { width: 8rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .task-results td div, .task-results td p { margin: .25rem 0 0; }
 .task-results a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }
+.task-follow-links { margin-top: .45rem; }
+.task-follow-links summary { cursor: pointer; color: var(--green); }
 .task-sources { margin: .55rem 0 0; padding-inline-start: 1.6rem; }
 .task-sources li + li { margin-top: .35rem; }
+@media (max-width: 540px) {
+  .task-results th, .task-results td { padding-inline: .4rem; }
+  .task-results .task-time { width: 6.1rem; font-size: .8rem; }
+}
 
 .report-task-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .report-task-tabs button{border:1px solid var(--line);border-radius:7px;padding:7px 11px;background:var(--paper)}
@@ -31,4 +38,3 @@
 .report-task-content small,.report-task-events time{color:var(--muted)}
 .report-task-events{font-size:12px;list-style:none;margin:8px 0 0;padding:0;max-height:18rem;overflow:auto}
 .report-task-events li{padding:5px 0;border-top:1px solid var(--line)}
-

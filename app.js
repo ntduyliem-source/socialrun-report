@@ -1,4 +1,4 @@
-import {activeTasksFor,tasksFor,filtered,taskLabel,inviteProgress,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=10';
+import {activeTasksFor,tasksFor,filtered,isGroupInvite,taskLabel,inviteProgress,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=11';
 import {createShortlinksReport} from './shortlinks.js?v=1';
 const $=id=>document.getElementById(id), escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let report=null,config=null,busy=false,filter='all',fetchFailed=false;
@@ -28,7 +28,7 @@ function facebookLink(url, label) {
   return '<a target="_blank" rel="noopener noreferrer" href="' + escape(url) + '">' + escape(label) + '</a>';
 }
 
-function renderFollowLinks(task) {
+function renderFollowLinks(task, open) {
   if (task.action !== 'invite_follow') return '';
   const links = task.followLinks || [];
   if (!links.length) return '<p>Chưa ghi nhận link đã xử lý.</p>';
@@ -41,7 +41,20 @@ function renderFollowLinks(task) {
     return '<li>' + facebookLink(link.url, link.postId || link.url || 'Bài chưa rõ mã') +
       state + ' · ' + count + pending + (link.stopReason ? ' · ' + escape(link.stopReason) : '') + '</li>';
   });
-  return '<ol class="task-sources">' + items.join('') + '</ol>';
+  return '<details class="task-follow-links" data-follow-links="' + escape(task.id) + '"' +
+    (open ? ' open' : '') + '><summary>' + n(links.length) + ' link bài đã xử lý</summary>' +
+    '<ol class="task-sources">' + items.join('') + '</ol></details>';
+}
+
+function taskHeading(task) {
+  return isGroupInvite(task.action) && task.group ? task.label + ' -> ' + task.group : task.label;
+}
+
+function renderActualTime(task) {
+  const timeTag = at => Number.isFinite(Date.parse(at)) ? '<time datetime="' + escape(at) +
+    '" title="' + escape(full(at)) + '">' + escape(clock(at)) + '</time>' : '';
+  const start = timeTag(task.actualStartedAt), finish = timeTag(task.actualFinishedAt);
+  return '<td class="task-time">' + (start ? start + ' - ' + (finish || '—') : '—') + '</td>';
 }
 
 function renderTaskEvents(events) {
@@ -60,8 +73,9 @@ function renderLog(tasks) {
     return;
   }
   const opened = new Set([...$('log').querySelectorAll('details[data-task-log][open]')].map(el => el.dataset.taskLog));
+  const expandedLinks = new Set([...$('log').querySelectorAll('details[data-follow-links][open]')].map(el => el.dataset.followLinks));
   const body = rows.map(task => {
-    const identity = [task.employee, task.role, task.group].filter(Boolean).map(escape).join(' · ');
+    const identity = [task.employee, task.role, !isGroupInvite(task.action) && task.group].filter(Boolean).map(escape).join(' · ');
     const receipt = task.receipt || {}, progress = inviteProgress(task), lines = [];
     if (progress) {
       const follow = task.action === 'invite_follow';
@@ -78,10 +92,12 @@ function renderLog(tasks) {
     if (receipt.url) lines.push(facebookLink(receipt.url, 'Mở bài đã ghi nhận'));
     const activity = task.activityLog?.length ? '<details data-task-log="' + escape(task.id) + '"' +
       (opened.has(task.id) ? ' open' : '') + '><summary>Nhật ký task</summary>' + renderTaskEvents(task.activityLog) + '</details>' : '';
-    return '<tr data-id="' + escape(task.id) + '"><td><strong>' + escape(task.label) + '</strong><div>' +
-      identity + '</div></td><td>' + lines.join(' · ') + renderFollowLinks(task) + activity + '</td></tr>';
+    return '<tr data-id="' + escape(task.id) + '"><td><strong>' + escape(taskHeading(task)) + '</strong><div>' +
+      identity + '</div></td>' + renderActualTime(task) + '<td>' + lines.join(' · ') +
+      renderFollowLinks(task, expandedLinks.has(task.id)) + activity + '</td></tr>';
   });
-  $('log').innerHTML = '<table class="task-results"><thead><tr><th scope="col">Task</th><th scope="col">Kết quả</th></tr></thead><tbody>' + body.join('') + '</tbody></table>';
+  $('log').innerHTML = '<table class="task-results"><thead><tr><th scope="col">Task</th><th scope="col" class="task-time">' +
+    'Thời gian</th><th scope="col">Kết quả</th></tr></thead><tbody>' + body.join('') + '</tbody></table>';
 }
 const reportDate = day => day.split('-').reverse().join('/');
 const sourceWindow = (first, last) => (first && first !== last ? full(first) + ' – ' : '') + full(last);
@@ -247,7 +263,7 @@ function renderActiveTasks() {
   tabs.innerHTML = active.map(item => '<button type="button" role="tab" id="report-task-' + escape(item.id) +
     '" aria-controls="active-task-content" aria-selected="' + (item.id === selectedTask) + '" tabindex="' +
     (item.id === selectedTask ? 0 : -1) + '" data-task="' + escape(item.id) + '">' +
-    escape([item.employee,item.label,item.role !== item.employee ? item.role : null].filter(Boolean).join(' · ')) + '</button>').join('');
+    escape([item.employee,taskHeading(item),item.role !== item.employee ? item.role : null].filter(Boolean).join(' · ')) + '</button>').join('');
   if (focused && task) tabs.querySelector('[aria-selected="true"]')?.focus();
   const content = $('active-task-content');
   if (!task) {
@@ -261,7 +277,7 @@ function renderActiveTasks() {
   const progress = [task.requested != null ? n(task.verified) + '/' + n(task.requested) + ' lời mời đã xác nhận' : '',
     task.unresolved ? n(task.unresolved) + ' chờ đối soát' : '',
     task.visitedLinks != null ? n(task.visitedLinks) + ' bài đã kiểm tra' : ''].filter(Boolean);
-  const identity = [task.group,task.day !== day ? 'Lịch ' + reportDate(task.day) : ''].filter(Boolean);
+  const identity = [!isGroupInvite(task.action) && task.group,task.day !== day ? 'Lịch ' + reportDate(task.day) : ''].filter(Boolean);
   content.innerHTML = '<strong>' + escape(task.stage) + '</strong><p>' + escape([...identity,...progress].join(' · ')) +
     '</p><small>Cập nhật cuối · ' + escape(date(task.updatedAt) + ' ' + eventTime(task.updatedAt)) +
     '</small>' + renderTaskEvents(task.events);

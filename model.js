@@ -62,9 +62,12 @@ export function filtered(tasks, filters) {
 
 function matchesAction(action, filter) {
   if (!filter) return true;
-  if (filter === 'invite_group') return action === 'invite_group_chrome' || action === 'invite_group_ld';
+  if (filter === 'invite_group') return isGroupInvite(action);
   if (filter === 'wall_story') return action === 'wall_post' || action === 'story';
   return action === filter;
+}
+export function isGroupInvite(action) {
+  return action === 'invite_group_chrome' || action === 'invite_group_ld';
 }
 export function tone(state) { return ['published','invited','boundary','surveyed','commented'].includes(state) ? 'good' : ['failed','partial','unverified'].includes(state) ? 'bad' : ['pending_approval','skipped'].includes(state) ? 'warm' : state === 'running' ? 'running' : ''; }
 
