@@ -1,4 +1,4 @@
-import {activeTasksFor,tasksFor,filtered,isGroupInvite,taskLabel,inviteProgress,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=11';
+import {activeTasksFor,tasksFor,filtered,isGroupInvite,taskLabel,taskStatus,TASK_STATUSES,inviteProgress,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=12';
 import {createShortlinksReport} from './shortlinks.js?v=1';
 const $=id=>document.getElementById(id), escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let report=null,config=null,busy=false,filter='all',fetchFailed=false;
@@ -38,8 +38,10 @@ function renderFollowLinks(task, open) {
       : 'Chưa đủ dữ liệu';
     const pending = link.unresolved ? ' · ' + n(link.unresolved) + ' chờ đối soát' : '';
     const state = Object.hasOwn(link, 'outcome') && link.state ? ' · ' + escape(link.state) : '';
+    const attempts = Number.isInteger(link.inviteAttempts) ? ' · ' + n(link.inviteAttempts) + ' lần thử bấm' : '';
+    const reloads = Number.isInteger(link.reloads) ? ' · ' + n(link.reloads) + ' lần tải lại' : '';
     return '<li>' + facebookLink(link.url, link.postId || link.url || 'Bài chưa rõ mã') +
-      state + ' · ' + count + pending + (link.stopReason ? ' · ' + escape(link.stopReason) : '') + '</li>';
+      state + ' · ' + count + pending + attempts + reloads + (link.stopReason ? ' · ' + escape(link.stopReason) : '') + '</li>';
   });
   return '<details class="task-follow-links" data-follow-links="' + escape(task.id) + '"' +
     (open ? ' open' : '') + '><summary>' + n(links.length) + ' link bài đã xử lý</summary>' +
@@ -77,6 +79,7 @@ function renderLog(tasks) {
   const body = rows.map(task => {
     const identity = [task.employee, task.role, !isGroupInvite(task.action) && task.group].filter(Boolean).map(escape).join(' · ');
     const receipt = task.receipt || {}, progress = inviteProgress(task), lines = [];
+    const status = TASK_STATUSES[taskStatus(task)];
     if (progress) {
       const follow = task.action === 'invite_follow';
       const count = follow ? progress.verified : progress.invited;
@@ -87,13 +90,15 @@ function renderLog(tasks) {
       const unassigned = progress.unattributed ?? Math.max(0, count - bySource);
       if (follow && unassigned) lines.push(n(unassigned) + ' xác nhận chưa gắn được link');
     }
-    lines.push(escape(taskLabel(task)));
+    const result = taskLabel(task);
+    if (result !== status.label) lines.push(escape(result));
     if (task.outcome?.detail) lines.push(escape(task.outcome.detail));
     if (receipt.url) lines.push(facebookLink(receipt.url, 'Mở bài đã ghi nhận'));
     const activity = task.activityLog?.length ? '<details data-task-log="' + escape(task.id) + '"' +
       (opened.has(task.id) ? ' open' : '') + '><summary>Nhật ký task</summary>' + renderTaskEvents(task.activityLog) + '</details>' : '';
     return '<tr data-id="' + escape(task.id) + '"><td><strong>' + escape(taskHeading(task)) + '</strong><div>' +
-      identity + '</div></td>' + renderActualTime(task) + '<td>' + lines.join(' · ') +
+      identity + '</div></td>' + renderActualTime(task) + '<td><span class="badge ' + status.tone + '">' +
+      status.label + '</span>' + (lines.length ? '<div>' + lines.join(' · ') + '</div>' : '') +
       renderFollowLinks(task, expandedLinks.has(task.id)) + activity + '</td></tr>';
   });
   $('log').innerHTML = '<table class="task-results"><thead><tr><th scope="col">Task</th><th scope="col" class="task-time">' +

@@ -16,7 +16,9 @@
 .follow-links th{font-weight:650;white-space:nowrap}
 .follow-links td:nth-child(3),.follow-links td:nth-child(4){font-variant-numeric:tabular-nums;white-space:nowrap}
 .follow-links td a{font-weight:550;text-decoration:underline;text-underline-offset:2px}
+.status-filters { flex-wrap: wrap; }
 .task-results { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .95rem; }
+.task-results .badge { max-width: 100%; font-size: .75rem; font-weight: 600; white-space: normal; }
 .task-results th, .task-results td { padding: .78rem .65rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line, #afb6b080); overflow-wrap: anywhere; }
 .task-results th:first-child { width: 34%; }
 .task-results .task-time { width: 8rem; white-space: nowrap; font-variant-numeric: tabular-nums; }

@@ -1,14 +1,26 @@
 export const DONE = new Set(['published', 'pending_approval', 'invited', 'boundary', 'surveyed', 'commented']);
-export const ATTENTION = new Set(['failed', 'partial', 'unverified', 'skipped']);
 export const LABELS = {pending:'Chờ đến lượt',running:'Đang chạy',published:'Đã đăng',pending_approval:'Chờ duyệt',invited:'Đã mời',commented:'Đã đăng bình luận',failed:'Worker báo lỗi',partial:'Còn phần chưa thực hiện',unverified:'Thiếu biên nhận gửi',stopped:'Đã dừng',cancelled:'Đã hủy',skipped:'Đã qua giờ chạy',ignored:'Bỏ qua',boundary:'Đã chạy thử',surveyed:'Đã khảo sát'};
 export const PLAN_LABELS = {planned:'Chưa bật',armed:'Đang chờ lịch',running:'Đang chạy',paused:'Tạm dừng',stopping:'Đang dừng',stopped:'Đã dừng',attention:'Cần kiểm tra',completed:'Đã kết thúc',completed_with_pending:'Còn việc chưa xong'};
+export const TASK_STATUSES = {
+  done: {label:'Đã xong', tone:'good'},
+  running: {label:'Đang chạy', tone:'running'},
+  waiting: {label:'Đang xếp hàng', tone:''},
+  failed: {label:'Thất bại', tone:'bad'},
+  attention: {label:'Cần xử lý', tone:'warm'},
+  blocked: {label:'Chưa chạy', tone:'warm'},
+  paused: {label:'Tạm dừng', tone:'warm'},
+  stopped: {label:'Đã dừng', tone:''},
+  cancelled: {label:'Đã hủy', tone:''},
+  skipped: {label:'Đã qua giờ chạy', tone:'warm'},
+  ignored: {label:'Bỏ qua', tone:''},
+};
 function followExhausted(task) {
   const r=task.receipt;
   return task.action==='invite_follow' && ['invited','partial'].includes(task.state) && r?.kind==='invitation'
     && r.confirmed===true && r.queueExhausted===true && r.invited===r.verified
     && r.shortfall>0 && r.shortfall===r.requested-r.verified;
 }
-const unreadOutcomes = new Set(['stuck_five_days', 'stuck_deferred', 'load_exhausted', 'end_unverified']);
+const unreadOutcomes = new Set(['stuck_five_days', 'stuck_deferred', 'load_exhausted', 'end_unverified', 'invite_attempts_exhausted']);
 function incompleteFollow(task) {
   const progress = task.invitationProgress || task.receipt;
   return task.action === 'invite_follow' && ['invited','partial'].includes(task.state)
@@ -39,6 +51,21 @@ export function confirmed(task) {
   if (incompleteFollow(task)) return false;
   return task.outcome?.kind === 'exhausted' || DONE.has(task.state) && (['boundary','surveyed'].includes(task.state) || task.receipt?.confirmed === true);
 }
+export function taskStatus(task) {
+  if (confirmed(task)) return 'done';
+  if (['ignored', 'cancelled', 'stopped', 'skipped'].includes(task.state)) return task.state;
+  const execution = task.executionState || task.state;
+  if (execution === 'running' || task.outcome?.kind === 'running') return 'running';
+  if (execution === 'failed') return 'failed';
+  if (execution === 'pending') {
+    if (task.planState === 'paused') return 'paused';
+    if (task.recovery?.state === 'needs_attention') return 'attention';
+    if (task.outcome?.kind === 'blocked' ||
+        ['planned', 'attention', 'stopped', 'stopping', 'completed', 'completed_with_pending'].includes(task.planState)) return 'blocked';
+    return 'waiting';
+  }
+  return 'attention';
+}
 export function tasksFor(day) {
   return (day?.employees ?? []).flatMap(employee => employee.tasks.map(task => ({...task,
     ...(incompleteFollow(task) ? {state:'partial'} : followExhausted(task) ? {state:'invited',errorCode:''} : {}),
@@ -48,16 +75,21 @@ export function tasksFor(day) {
       || a.employee.localeCompare(b.employee));
 }
 export function summary(tasks) {
-  return {total:tasks.length, done:tasks.filter(confirmed).length, approval:tasks.filter(t => confirmed(t) && t.state === 'pending_approval').length,
-    attention:tasks.filter(t => !confirmed(t) && ATTENTION.has(t.state)).length, running:tasks.filter(t => t.state === 'running').length,
-    waiting:tasks.filter(t => !confirmed(t) && !ATTENTION.has(t.state) && !['ignored','cancelled','stopped'].includes(t.state)).length,
+  const statuses = tasks.map(taskStatus);
+  return {total:tasks.length, done:statuses.filter(s => s === 'done').length,
+    approval:tasks.filter((t, i) => statuses[i] === 'done' && t.state === 'pending_approval').length,
+    attention:statuses.filter(s => ['failed','attention','skipped'].includes(s)).length, running:statuses.filter(s => s === 'running').length,
+    waiting:statuses.filter(s => s === 'waiting').length,
     invited:tasks.reduce((n,t) => n + (inviteProgress(t)?.invited ?? (t.state === 'invited' && t.receipt?.confirmed ? t.receipt.invited ?? 0 : 0)), 0)};
 }
 export function filtered(tasks, filters) {
-  return tasks.filter(t => (!filters.employee || t.employeeId === filters.employee) && (!filters.group || (t.group || (t.action === 'wall_post' ? 'Wall' : t.action === 'story' ? 'Story' : t.label)) === filters.group)
-    && matchesAction(t.action, filters.action)
-    && (filters.status === 'all' || filters.status === 'done' && confirmed(t) || filters.status === 'attention' && !confirmed(t) && ATTENTION.has(t.state)
-      || filters.status === 'waiting' && !confirmed(t) && !ATTENTION.has(t.state)));
+  return tasks.filter(t => {
+    const status = taskStatus(t);
+    return (!filters.employee || t.employeeId === filters.employee)
+      && (!filters.group || (t.group || (t.action === 'wall_post' ? 'Wall' : t.action === 'story' ? 'Story' : t.label)) === filters.group)
+      && matchesAction(t.action, filters.action)
+      && (filters.status === 'all' || filters.status === status || filters.status === 'attention' && status === 'skipped');
+  });
 }
 
 function matchesAction(action, filter) {
