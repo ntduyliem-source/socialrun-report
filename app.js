@@ -107,8 +107,11 @@ function resultDetails(task) {
   const parts = [];
   const progress = inviteProgress(task);
   if (progress) parts.push(`${n(task.action === 'invite_follow' ? progress.verified : progress.invited)}/${n(progress.requested)} lời mời`);
-  if (task.suiteInvites?.activatedBatches) parts.push(`Đã bấm gửi ${n(task.suiteInvites.activatedBatches)} lô`);
-  if (task.logInvites?.verified) parts.push(`${n(task.logInvites.verified)} lời mời đã xác nhận`);
+  for (const [label, result] of [['Suite', task.suiteInvites], ['Log', task.logInvites]]) {
+    if (!Number.isInteger(result?.verified)) continue;
+    parts.push(`${label} ${n(result.verified)} lời mời · Làm mới ${n(result.refreshes ?? 0)} lượt`);
+    if (result.unknownBatches > 0) parts.push(`${n(result.unknownBatches)} lô chưa rõ kết quả`);
+  }
   const link = task.receipt?.url ? facebookLink(task.receipt.url, 'Mở bài') : '';
   return [parts.map(escape).join(' · '), link].filter(Boolean).join(' · ');
 }
@@ -118,7 +121,10 @@ function renderLog(tasks) {
     action:$('action').value, result:$('task-status').value};
   const rows = filtered(tasks, filters);
   $('clear').hidden = !Object.values(filters).some(Boolean);
-  $('log-count').textContent = rows.length === tasks.length ? n(rows.length) : n(rows.length) + '/' + n(tasks.length);
+  const taskCount = rows.length === tasks.length ? n(rows.length) : n(rows.length) + '/' + n(tasks.length);
+  const followTotal = rows.reduce((total, task) => total + (task.suiteInvites?.verified ?? 0) + (task.logInvites?.verified ?? 0), 0);
+  $('log-count').textContent = rows.some(task => task.suiteInvites || task.logInvites)
+    ? `${taskCount} · ${n(followTotal)} lời mời Suite và Log` : taskCount;
   saveSections($('log'));
   flowObserver.disconnect();
   if (!rows.length) {
