@@ -21,7 +21,9 @@ export function reportResult(task) {
   const surface = task.suiteInvites || task.logInvites;
   const missing = task.outcome?.kind === 'error' || task.state === 'unverified' || surface?.unknownBatches > 0;
   if (task.state === 'partial' || execution === 'partial' || incompleteFollow(task)) return 'partial';
-  if (!missing && confirmed(task)) return 'done';
+  const finishedSurface = task.outcome?.kind === 'done' &&
+    ['exhausted', 'limit_reached', 'already_run'].includes(surface?.state);
+  if (!missing && (confirmed(task) || finishedSurface)) return 'done';
   if (task.receipt?.confirmed || task.invitationProgress?.verified > 0 || surface?.verified > 0 ||
       task.suiteInvites?.activatedBatches > 0) return 'partial';
   return 'failed';
