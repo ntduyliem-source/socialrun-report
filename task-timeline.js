@@ -1,5 +1,3 @@
-import {LABELS} from './model.js?v=14';
-
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const number = value => value.toLocaleString('vi-VN');
 const zones = {'Asia/Ho_Chi_Minh':'Việt Nam', 'America/Halifax':'Halifax'};
@@ -35,7 +33,7 @@ function eventsList(events, zone) {
   if (!events.length) return '';
   return `<ol class="timeline-events">${events.map(event => {
     const [symbol, status] = markers[event.status] || markers.recorded;
-    const details = [...(event.notes || []), ...Object.entries(metrics).filter(([key]) => Number.isInteger(event[key]))
+    const details = [...(event.notes || []), ...(event.evidenceSaved || []).map(label => label + ' đã lưu'), ...Object.entries(metrics).filter(([key]) => Number.isInteger(event[key]))
       .map(([key, label]) => `${number(event[key])} ${label}`)];
     if (Number.isInteger(event.expectedMedia)) details.push(Number.isInteger(event.observedMedia)
       ? `${number(event.observedMedia)}/${number(event.expectedMedia)} tệp` : `${number(event.expectedMedia)} tệp cần tải`);
@@ -43,6 +41,18 @@ function eventsList(events, zone) {
       <div>${escape(event.label)}${event.reasonCode ? ` <code>${escape(event.reasonCode)}</code>` : ''}
       ${details.length ? `<small>${details.map(escape).join(' · ')}</small>` : ''}
       ${(event.evidence || []).map(evidenceLink).join(' ')}</div></li>`;
+  }).join('')}</ol>`;
+}
+
+export function renderFlow(task, data) {
+  const attempts = data?.attempts || task.timeline?.attempts || [];
+  const current = attempts[0];
+  if (!current?.events?.length) return '';
+  return `<ol class="task-flow" aria-label="Các bước lượt ${escape(current.number)}">${current.events.map(event => {
+    const [symbol, status] = markers[event.status] || markers.recorded;
+    const reason = event.reasonCode ? ` · ${event.reasonCode}` : '';
+    return `<li><span class="timeline-mark ${escape(event.status)}" title="${escape(status + reason)}" aria-label="${escape(status)}">${symbol}</span>
+      <span>${escape(event.label)}</span></li>`;
   }).join('')}</ol>`;
 }
 
@@ -90,6 +100,7 @@ function attemptBody(attempt, data, sections, zone, facebookLink) {
 }
 
 export function renderTimeline(task, data, sections, zone, facebookLink) {
+  data ||= task.timeline;
   const older = new Map();
   for (const event of task.activityLog || []) {
     if (!older.has(event.attempt)) older.set(event.attempt, []);
@@ -97,8 +108,8 @@ export function renderTimeline(task, data, sections, zone, facebookLink) {
   }
   const attempts = data?.attempts || [...older].map(([number, events]) => ({id:`${task.id}:old:${number}`, number, events:events.reverse()}));
   const rows = attempts.map((attempt, i) => {
-    const state = LABELS[attempt.state] || ({preparing:'Đang chuẩn bị', interrupted:'Bị gián đoạn', retry:'Chờ thử lại'})[attempt.state];
-    return details(attempt.id, sections, `Lượt ${attempt.number}${state ? ` · ${escape(state)}` : ''}` +
+    const title = attempt.retryNumber ? `Thử lại ${attempt.retryNumber}/5` : `Lượt ${attempt.number}`;
+    return details(attempt.id, sections, title +
       (attempt.startedAt ? ` <span>${timeTag(attempt.startedAt, zone)} → ${timeTag(attempt.finishedAt, zone)}</span>` : ''),
       attemptBody(attempt, data || {}, sections, zone, facebookLink), i === 0);
   });
@@ -107,7 +118,9 @@ export function renderTimeline(task, data, sections, zone, facebookLink) {
     .filter(([key]) => Number.isInteger(coverage[key])).map(([key, label]) => `${number(coverage[key])} ${label}`);
   if (task.ignoreWallPosts) totals.unshift('Chỉ bài Group');
   if (coverage.refreshComplete === false && rows.length) totals.push('Cập nhật kho link chưa đủ');
-  return (totals.length ? `<p class="timeline-note">${totals.map(escape).join(' · ')}</p>` : '') +
+  const retry = task.executionState === 'pending' && task.recovery?.dueAt && task.recovery?.failedAt
+    ? `<p class="timeline-note">Thử lại ${number(Math.min(task.recovery.tries + 1, task.recovery.maxAttempts))}/${number(task.recovery.maxAttempts)} · ${timeTag(task.recovery.dueAt, zone)}${task.recovery.stage ? ` · ${escape(task.recovery.stage)}` : ''}</p>` : '';
+  return retry + (totals.length ? `<p class="timeline-note">${totals.map(escape).join(' · ')}</p>` : '') +
     (rows.join('') || `<p class="timeline-note">${task.attempts ? 'Chưa có nhật ký từng bước cho lượt cũ.' : 'Task chưa bắt đầu.'}</p>`) +
     followRows(data?.followLinks || task.followLinks || [], task, sections, facebookLink, zone);
 }

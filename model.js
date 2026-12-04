@@ -1,12 +1,31 @@
 export const DONE = new Set(['published', 'pending_approval', 'invited', 'boundary', 'surveyed', 'commented']);
 export const LABELS = {pending:'Chờ đến lượt',running:'Đang chạy',published:'Đã đăng',pending_approval:'Chờ duyệt',invited:'Đã mời',commented:'Đã đăng bình luận',failed:'Worker báo lỗi',partial:'Còn phần chưa thực hiện',unverified:'Thiếu biên nhận gửi',stopped:'Đã dừng',cancelled:'Đã hủy',skipped:'Đã qua giờ chạy',ignored:'Bỏ qua',boundary:'Đã chạy thử',surveyed:'Đã khảo sát'};
-export const PLAN_LABELS = {planned:'Chưa bật',armed:'Đang chờ lịch',running:'Đang chạy',paused:'Tạm dừng',stopping:'Đang dừng',stopped:'Đã dừng',attention:'Cần kiểm tra',completed:'Đã kết thúc',completed_with_pending:'Còn việc chưa xong'};
+export const PLAN_LABELS = {planned:'Chưa bật',armed:'Đang chờ lịch',running:'Đang chạy',paused:'Tạm dừng',stopping:'Đang dừng',stopped:'Đã dừng',failed:'Đã kết thúc có lỗi',interrupted:'Bị gián đoạn',completed:'Đã kết thúc',completed_with_pending:'Còn việc chưa xong'};
 export const TASK_STATUSES = {
   done: {label:'Thành công', tone:'good'},
   waiting: {label:'Chờ tới lượt', tone:''},
   retry: {label:'Chờ thử lại', tone:'warm'},
-  failed: {label:'Thất bại hoàn toàn', tone:'bad'},
+  failed: {label:'Thất bại', tone:'bad'},
 };
+export const REPORT_RESULTS = {
+  done: {label:'Thành công', tone:'good'},
+  partial: {label:'Thành công 1 phần', tone:'warm'},
+  failed: {label:'Thất bại', tone:'bad'},
+};
+
+export function reportResult(task) {
+  const execution = task.executionState || task.state;
+  const ended = task.ownerClosed || task.state === 'ignored' || task.outcome?.code === 'SCHEDULE_DISPATCH_ENDED';
+  if (!ended && ['pending', 'running', 'preparing'].includes(execution) && task.recovery?.state !== 'failed') return null;
+
+  const surface = task.suiteInvites || task.logInvites;
+  const missing = task.outcome?.kind === 'error' || task.state === 'unverified' || surface?.unknownBatches > 0;
+  if (task.state === 'partial' || execution === 'partial' || incompleteFollow(task)) return 'partial';
+  if (!missing && confirmed(task)) return 'done';
+  if (task.receipt?.confirmed || task.invitationProgress?.verified > 0 || surface?.verified > 0 ||
+      task.suiteInvites?.activatedBatches > 0) return 'partial';
+  return 'failed';
+}
 export const TIMELINE_STATUSES = {
   queued: {label:'Chờ tới lượt', tone:''}, running: {label:'Đang chạy', tone:'running'},
   retry: {label:'Chờ thử lại', tone:'warm'}, approval: {label:'Đã gửi · Chờ duyệt', tone:'warm'},
@@ -84,7 +103,7 @@ export function taskStatus(task) {
   const execution = task.executionState || task.state;
   if (execution === 'running' || execution === 'preparing') return 'waiting';
   if (execution === 'pending') {
-    if (task.outcome?.kind === 'blocked' || task.recovery?.state === 'needs_attention') return 'failed';
+    if (task.outcome?.kind === 'blocked' || task.recovery?.state === 'failed') return 'failed';
     if (['armed','running'].includes(task.planState) && ['retry','reconcile','continue','wait_session'].includes(task.recovery?.state)) return 'retry';
     return 'waiting';
   }
@@ -102,7 +121,7 @@ export function summary(tasks) {
   const statuses = tasks.map(taskStatus);
   return {total:tasks.length, done:statuses.filter(s => s === 'done').length,
     approval:tasks.filter((t, i) => statuses[i] === 'done' && t.state === 'pending_approval').length,
-    attention:statuses.filter(s => s === 'failed').length, running:tasks.filter(t => (t.executionState || t.state) === 'running').length,
+    failed:statuses.filter(s => s === 'failed').length, running:tasks.filter(t => (t.executionState || t.state) === 'running').length,
     waiting:statuses.filter(s => s === 'waiting').length,
     invited:tasks.reduce((n,t) => n + (inviteProgress(t)?.invited ?? (t.state === 'invited' && t.receipt?.confirmed ? t.receipt.invited ?? 0 : 0)), 0)};
 }
@@ -114,6 +133,7 @@ export function filtered(tasks, filters) {
       && (!filters.group || (t.group || (t.action === 'wall_post' ? 'Wall' : t.action === 'story' ? 'Story' : t.label)) === filters.group)
       && matchesAction(t.action, filters.action, t.followMode)
       && (!filters.timelineStatus || timelineStatus(t) === filters.timelineStatus)
+      && (!filters.result || reportResult(t) === filters.result)
       && (!filters.status || filters.status === 'all' || filters.status === status);
   });
 }

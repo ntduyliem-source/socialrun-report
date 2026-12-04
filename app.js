@@ -1,6 +1,6 @@
-import {activeTasksFor,tasksFor,filtered,isGroupInvite,taskLabel,taskRoleId,timelineStatus,TIMELINE_STATUSES,inviteProgress,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=15';
+import {activeTasksFor,tasksFor,filtered,isGroupInvite,taskRoleId,reportResult,REPORT_RESULTS,inviteProgress,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=17';
 import {createShortlinksReport} from './shortlinks.js?v=1';
-import {renderTimeline,timeTag} from './task-timeline.js?v=1';
+import {renderFlow,renderTimeline,timeTag} from './task-timeline.js?v=3';
 const $=id=>document.getElementById(id), escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let report=null,config=null,busy=false,fetchFailed=false;
 const reportFilters = ['employee','role','group','action','task-status'];
@@ -12,8 +12,7 @@ const shortlinks = createShortlinksReport(() => report?.shortlinks, () => $('tim
 let zazzleView = location.hash === '#zazzle-check-sale' ? 'sales' : 'overview', salesPage = 1;
 try { const saved=localStorage.getItem('socialrun-report-timezone');$('timezone').value=['Asia/Ho_Chi_Minh','America/Halifax'].includes(saved)?saved:'Asia/Ho_Chi_Minh'; } catch {}
 const zone=()=>$('timezone').value, fmt=(at,options={})=>at?new Intl.DateTimeFormat('vi-VN',{timeZone:zone(),...options}).format(new Date(at)):'—';
-const date=at=>fmt(at,{day:'2-digit',month:'2-digit'}), full=at=>fmt(at,{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-const eventTime=at=>fmt(at,{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+const full=at=>fmt(at,{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const n=value=>Number(value||0).toLocaleString('vi-VN');
 const empty=message=>`<div class="empty">${escape(message)}</div>`;
 function setOptions(el,items,defaultLabel) {
@@ -38,18 +37,12 @@ function taskHeading(task) {
   return isGroupInvite(task.action) && task.group ? task.label + ' → ' + task.group : task.label;
 }
 
-function actualTimeCells(task) {
+function actualTimes(task) {
   const start = timeTag(task.actualStartedAt, zone());
   const finish = timeTag(task.actualFinishedAt, zone());
   const previous = finish !== '—' && ['pending','running','partial','failed','unverified','stopped'].includes(task.executionState || task.state);
-  return `<td class="task-time" data-title="Bắt đầu">${start}</td><td class="task-time" data-title="Kết thúc">${finish}${previous ? '<small>Lượt gần nhất</small>' : ''}</td>`;
-}
-
-function renderTaskEvents(events) {
-  if (!events?.length) return '';
-  return '<ol class="report-task-events">' + events.map(event => '<li><time datetime="' + escape(event.at) + '">' +
-    escape(date(event.at) + ' ' + eventTime(event.at)) + '</time> · Lần ' + n(event.attempt) + ' · ' +
-    escape(event.text) + '</li>').join('') + '</ol>';
+  if (start === '—' && finish === '—') return '';
+  return `<div class="task-time">${previous ? 'Lượt gần nhất · ' : ''}${start} → ${finish}</div>`;
 }
 
 function currentTasks() { return tasksFor(report?.days.find(day => day.date === $('day').value)); }
@@ -60,7 +53,7 @@ function saveSections(root) {
 
 function renderDetail(task) {
   const info = timelines.get(task.id);
-  if (!config?.taskTimelineUrl || info?.data) return renderTimeline(task, info?.data, openedSections, zone(), facebookLink);
+  if (!config?.taskTimelineUrl || info?.data || task.timeline) return renderTimeline(task, info?.data, openedSections, zone(), facebookLink);
   return info?.error ? `<p class="timeline-note">Chưa tải được nhật ký task. <button class="text-button" type="button" data-retry-timeline="${escape(task.id)}">Thử lại</button></p>`
     : '<p class="timeline-note" role="status">Đang tải các bước…</p>';
 }
@@ -78,6 +71,8 @@ async function loadTimeline(task, force = false) {
     entry.data = await result.json();
   } catch { entry.error = true; }
   finally { entry.loading = false; }
+  const flow = $('flow-' + task.id);
+  if (flow) flow.innerHTML = renderTaskFlow(task);
   const root = $('detail-' + task.id);
   if (root && expandedTasks.has(task.id)) {
     saveSections(root);
@@ -85,74 +80,81 @@ async function loadTimeline(task, force = false) {
   }
 }
 
+function renderTaskFlow(task) {
+  const loaded = timelines.get(task.id);
+  const flow = renderFlow(task, loaded?.data);
+  if (flow) return flow;
+  if (loaded?.error) {
+    return `<button class="text-button" type="button" data-retry-timeline="${escape(task.id)}">Tải lại các bước</button>`;
+  }
+  if (task.attempts && !task.timeline && config?.taskTimelineUrl && !loaded?.data) {
+    return '<span class="timeline-note">Đang tải các bước…</span>';
+  }
+  return task.attempts ? '<span class="timeline-note">Chưa có nhật ký từng bước.</span>' : '—';
+}
+
+const flowObserver = new IntersectionObserver(entries => {
+  const tasks = currentTasks();
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    flowObserver.unobserve(entry.target);
+    const task = tasks.find(item => item.id === entry.target.dataset.id);
+    if (task) void loadTimeline(task);
+  }
+}, {rootMargin:'160px'});
+
+function resultDetails(task) {
+  const parts = [];
+  const progress = inviteProgress(task);
+  if (progress) parts.push(`${n(task.action === 'invite_follow' ? progress.verified : progress.invited)}/${n(progress.requested)} lời mời`);
+  if (task.suiteInvites?.activatedBatches) parts.push(`Đã bấm gửi ${n(task.suiteInvites.activatedBatches)} lô`);
+  if (task.logInvites?.verified) parts.push(`${n(task.logInvites.verified)} lời mời đã xác nhận`);
+  const link = task.receipt?.url ? facebookLink(task.receipt.url, 'Mở bài') : '';
+  return [parts.map(escape).join(' · '), link].filter(Boolean).join(' · ');
+}
+
 function renderLog(tasks) {
   const filters = {employee:$('employee').value, role:$('role').value, group:$('group').value,
-    action:$('action').value, timelineStatus:$('task-status').value};
+    action:$('action').value, result:$('task-status').value};
   const rows = filtered(tasks, filters);
   $('clear').hidden = !Object.values(filters).some(Boolean);
   $('log-count').textContent = rows.length === tasks.length ? n(rows.length) : n(rows.length) + '/' + n(tasks.length);
   saveSections($('log'));
+  flowObserver.disconnect();
   if (!rows.length) {
     $('log').innerHTML = empty(tasks.length ? 'Không có task khớp bộ lọc.' : 'Ngày này chưa có task.');
     return;
   }
+
   const focused = document.activeElement?.dataset?.expandTask;
   const body = rows.map(task => {
     const isOpen = expandedTasks.has(task.id);
-    const identity = [task.employee, task.role !== task.employee && task.role, !isGroupInvite(task.action) && task.group].filter(Boolean).map(escape).join(' · ');
-    const receipt = task.receipt || {}, progress = inviteProgress(task), lines = [];
-    const status = TIMELINE_STATUSES[timelineStatus(task)];
-    if (progress) {
-      const follow = task.action === 'invite_follow';
-      const count = follow ? progress.verified : progress.invited;
-      lines.push('<strong>' + n(count) + '/' + n(progress.requested) +
-        (follow ? ' lời mời đã xác nhận' : ' lời mời') + '</strong>');
-      if (progress.unresolved) lines.push(n(progress.unresolved) + ' chưa có biên nhận');
-      if (progress.accepted) lines.push(n(progress.verified) + ' xác nhận trực tiếp · ' + n(progress.accepted) + ' theo mẫu');
-      const unassigned = progress.unattributed;
-      if (follow && unassigned) lines.push(n(unassigned) + ' xác nhận chưa gắn được link');
-      if (task.ignoreWallPosts) lines.push('Chỉ bài Group');
-    }
-    if (task.suiteInvites) {
-      const suite = task.suiteInvites;
-      const notes = {
-        running: 'Đang mời', exhausted: 'Đã kiểm hết hai tab', partial: 'Còn phần chưa xác nhận',
-        limit_reached: 'Đã đến số lượt kiểm tra đã cấu hình',
-        unavailable: 'Không thấy mục mời', disabled: 'Đã tắt', already_run: 'Đã xử lý ở lượt trước', blocked: 'Bị chặn',
-      };
-      lines.push('Suite ' + n(suite.verified) + ' đã xác nhận (Reactions ' + n(suite.reactions) +
-        ', Comments ' + n(suite.comments) + ')');
-      if (notes[suite.state]) lines.push(notes[suite.state]);
-      if (suite.unknownBatches) lines.push(n(suite.unknownBatches) + ' lô Suite chưa rõ kết quả');
-      if (suite.unquantifiedBatches) lines.push(n(suite.unquantifiedBatches) + ' lô Suite chưa có số người');
-    }
-    if (task.logInvites) {
-      const log = task.logInvites;
-      lines.push('Log ' + n(log.verified) + ' đã xác nhận');
-      lines.push(n(log.checkedCards) + ' thẻ bài đã kiểm tra · ' + n(log.refreshes) + ' lượt làm mới');
-      if (log.unknownBatches) lines.push(n(log.unknownBatches) + ' lô Log chưa rõ kết quả');
-      if (log.unquantifiedBatches) lines.push(n(log.unquantifiedBatches) + ' lô Log chưa có số người');
-    }
-    const result = taskLabel(task);
-    if (result !== status.label) lines.push(escape(result));
-    if (task.outcome?.detail) lines.push(escape(task.outcome.detail));
-    if (task.errorCode && task.errorCode !== 'UNCLASSIFIED_FAILURE' && ['bad','warm'].includes(status.tone)) {
-      lines.push('<code>' + escape(task.errorCode) + '</code>');
-    }
-    if (receipt.url) lines.push(facebookLink(receipt.url, 'Mở bài đã ghi nhận'));
     const id = escape(task.id);
-    return `<tr data-id="${id}">${actualTimeCells(task)}<th scope="row" class="task-name">
-      <button type="button" data-expand-task="${id}" aria-expanded="${isOpen}" aria-controls="detail-${id}">
-        <span class="task-caret" aria-hidden="true">${isOpen ? '▾' : '▸'}</span>${escape(taskHeading(task))}</button>
-      <div>${identity}</div></th><td><span class="badge ${status.tone}">${status.label}</span>
-      ${lines.length ? '<div>' + lines.join(' · ') + '</div>' : ''}</td></tr>
-      <tr class="task-detail-row"${isOpen ? '' : ' hidden'}><td id="detail-${id}" colspan="4">${isOpen ? renderDetail(task) : ''}</td></tr>`;
+    const identity = [task.employee, task.role !== task.employee && task.role, !isGroupInvite(task.action) && task.group]
+      .filter(Boolean).map(escape).join(' · ');
+    const result = REPORT_RESULTS[reportResult(task)];
+    const detail = resultDetails(task);
+    const expand = task.attempts
+      ? `<button class="text-button task-more" type="button" data-expand-task="${id}" aria-expanded="${isOpen}" aria-controls="detail-${id}">
+          ${isOpen ? 'Thu gọn' : 'Chi tiết'} ${n(task.attempts)} lượt</button>` : '';
+    const reason = result?.tone === 'bad' && task.errorCode ? `<div><code>${escape(task.errorCode)}</code></div>` : '';
+    return `<tr data-id="${id}"><th scope="row" class="task-name"><strong>${escape(taskHeading(task))}</strong>
+      <div>${identity}</div>${actualTimes(task) || `<div class="task-time">${timeTag(task.scheduledAt, zone())}</div>`}</th>
+      <td class="task-flow-cell"><div id="flow-${id}">${renderTaskFlow(task)}</div>${expand}</td>
+      <td class="task-result">${result ? `<span class="badge ${result.tone}">${result.label}</span>` : '—'}
+      ${detail ? `<div>${detail}</div>` : ''}${reason}</td></tr>
+      ${task.attempts ? `<tr class="task-detail-row"${isOpen ? '' : ' hidden'}><td id="detail-${id}" colspan="3">${isOpen ? renderDetail(task) : ''}</td></tr>` : ''}`;
   });
-  $('log').innerHTML = '<table class="task-results"><thead><tr><th scope="col" class="task-time">Bắt đầu</th>' +
-    '<th scope="col" class="task-time">Kết thúc</th><th scope="col">Task</th><th scope="col">Trạng thái và kết quả</th>' +
+  $('log').innerHTML = '<table class="task-results"><thead><tr><th scope="col">Task</th><th scope="col">Các bước</th><th scope="col">Kết quả</th>' +
     '</tr></thead><tbody>' + body.join('') + '</tbody></table>';
+  const records = [...$('log').querySelectorAll('tr[data-id]')];
   if (focused) [...$('log').querySelectorAll('[data-expand-task]')].find(button => button.dataset.expandTask === focused)?.focus({preventScroll:true});
-  for (const task of rows) if (expandedTasks.has(task.id)) void loadTimeline(task);
+  if (config?.taskTimelineUrl) {
+    rows.forEach((task, index) => {
+      if (task.attempts && !task.timeline) flowObserver.observe(records[index]);
+      if (expandedTasks.has(task.id)) void loadTimeline(task);
+    });
+  }
 }
 
 $('log').addEventListener('click', event => {
@@ -319,53 +321,6 @@ function showTab(tab) {
     ? 'Lượt click, nguồn truy cập và traffic của từng link.' : 'Kết quả theo thứ tự trong lịch.';
   if (tab === 'shortlinks') shortlinks.render();
 }
-let selectedTask = '';
-function renderActiveTasks() {
-  const day = $('day').value;
-  const active = activeTasksFor(report, day).filter(task => task.day === day);
-  const focused = $('active-task-tabs').contains(document.activeElement);
-  const task = active.find(item => item.id === selectedTask) ?? active[0];
-  selectedTask = task?.id || '';
-  const tabs = $('active-task-tabs');
-  tabs.hidden = !task;
-  tabs.innerHTML = active.map(item => '<button type="button" role="tab" id="report-task-' + escape(item.id) +
-    '" aria-controls="active-task-content" aria-selected="' + (item.id === selectedTask) + '" tabindex="' +
-    (item.id === selectedTask ? 0 : -1) + '" data-task="' + escape(item.id) + '">' +
-    escape([item.employee,taskHeading(item),item.role !== item.employee ? item.role : null].filter(Boolean).join(' · ')) + '</button>').join('');
-  if (focused && task) tabs.querySelector('[aria-selected="true"]')?.focus();
-  const content = $('active-task-content');
-  if (!task) {
-    content.removeAttribute('aria-labelledby');
-    content.removeAttribute('role');
-    content.textContent = 'Hiện không có task đang chạy.';
-    return;
-  }
-  content.setAttribute('role','tabpanel');
-  content.setAttribute('aria-labelledby','report-task-' + selectedTask);
-  const progress = [task.requested != null ? n(task.verified) + '/' + n(task.requested) + ' lời mời đã xác nhận'
-    : task.followMode && task.verified != null ? n(task.verified) + ' lời mời đã xác nhận' : '',
-    task.unknownBatches ? n(task.unknownBatches) + ' lô chưa có biên nhận' : '',
-    task.unresolved ? n(task.unresolved) + ' chờ đối soát' : '',
-    task.zeroInviteStreak != null ? n(task.zeroInviteStreak) + '/' + n(task.zeroInviteLimit) + ' lượt cuộn liên tiếp mời 0' : '',
-    task.checkedLinks != null ? n(task.checkedLinks) + ' link đã xử lý' : task.visitedLinks != null ? n(task.visitedLinks) + ' link đã mở' : '',
-    task.remainingLinks != null ? n(task.remainingLinks) + ' link còn lại' : ''].filter(Boolean);
-  const identity = [!isGroupInvite(task.action) && task.group,task.day !== day ? 'Lịch ' + reportDate(task.day) : ''].filter(Boolean);
-  content.innerHTML = '<strong>' + escape(task.stage) + '</strong><p>' + escape([...identity,...progress].join(' · ')) +
-    '</p>' + (task.postUrl ? '<p>' + facebookLink(task.postUrl, 'Mở bài ' + task.postSurface + ' đang xử lý') + '</p>' : '') +
-    '<small>Cập nhật cuối · ' + escape(date(task.updatedAt) + ' ' + eventTime(task.updatedAt)) +
-    '</small>' + renderTaskEvents(task.events);
-}
-$('active-task-tabs').addEventListener('click', e => {
-  const tab = e.target.closest('button[data-task]');
-  if (tab) { selectedTask = tab.dataset.task; renderActiveTasks(); }
-});
-$('active-task-tabs').addEventListener('keydown', e => {
-  const tabs = [...$('active-task-tabs').querySelectorAll('button')], pos = tabs.indexOf(e.target);
-  if (pos < 0) return;
-  const target = {ArrowRight:(pos + 1) % tabs.length,ArrowLeft:(pos + tabs.length - 1) % tabs.length,Home:0,End:tabs.length-1}[e.key];
-  if (target != null) { e.preventDefault(); selectedTask = tabs[target].dataset.task; renderActiveTasks(); }
-});
-
 function render() {
   if(!report)return;
   const previous=$('day').value;
@@ -381,10 +336,10 @@ function render() {
   const roleLabels = new Map(tasks.map(t => [taskRoleId(t), `${t.role || t.employee} · ${t.roleKind === 'page' ? 'Page' : 'Profile'}`]));
   setOptions($('role'), [...roleLabels.entries()].sort(alphabetical), 'Mọi Page / profile');
   setOptions($('action'), Object.entries(taskTypes), 'Mọi loại task');
-  setOptions($('task-status'), Object.entries(TIMELINE_STATUSES).map(([id, state]) => [id, state.label]), 'Mọi trạng thái');
+  setOptions($('task-status'), Object.entries(REPORT_RESULTS).map(([id, state]) => [id, state.label]), 'Mọi trạng thái');
   const groupLabels = new Map(tasks.map(t=>[t.group||(t.action==='wall_post'?'Wall':t.action==='story'?'Story':t.label),t.groupContentMissing]));
   setOptions($('group'),[...groupLabels.keys()].sort().map(g=>[g,g+(groupLabels.get(g)?' · Chưa gán kho content':'')]),'Mọi nơi đăng');
-  renderActiveTasks();renderLog(tasks);renderZazzle();shortlinks.render();syncStatus();
+  renderLog(tasks);renderZazzle();shortlinks.render();syncStatus();
 }
 async function refresh() {
   if(busy)return;busy=true;$('refresh').disabled=true;
@@ -428,7 +383,7 @@ $('zazzle-clear').addEventListener('click', () => {
 });
 $('zazzle-prev').addEventListener('click', () => { salesPage--; renderZazzle(); });
 $('zazzle-next').addEventListener('click', () => { salesPage++; renderZazzle(); });
-$('day').addEventListener('change',()=>{ selectedTask=''; for (const id of reportFilters) $(id).value=''; render(); });
+$('day').addEventListener('change',()=>{ for (const id of reportFilters) $(id).value=''; render(); });
 $('timezone').addEventListener('change',()=>{try{localStorage.setItem('socialrun-report-timezone',zone());}catch{}render();});
 for(const id of reportFilters) $(id).addEventListener('change', () => renderLog(currentTasks()));
 $('clear').addEventListener('click',()=>{for (const id of reportFilters) $(id).value=''; renderLog(currentTasks());});
