@@ -48,11 +48,23 @@ export function renderFlow(task, data) {
   const attempts = data?.attempts || task.timeline?.attempts || [];
   const current = attempts[0];
   if (!current?.events?.length) return '';
-  return `<ol class="task-flow" aria-label="Các bước lượt ${escape(current.number)}">${current.events.map(event => {
-    const [symbol, status] = markers[event.status] || markers.recorded;
-    const reason = event.reasonCode ? ` · ${event.reasonCode}` : '';
-    return `<li><span class="timeline-mark ${escape(event.status)}" title="${escape(status + reason)}" aria-label="${escape(status)}">${symbol}</span>
-      <span>${escape(event.label)}</span></li>`;
+  const phases = new Map();
+  for (const event of current.events) {
+    if (!['passed', 'failed', 'running', 'unknown'].includes(event.status)) continue;
+    const key = event.code || event.label;
+    if (!phases.has(key)) phases.set(key, {label:event.label, results:new Map()});
+    const {results} = phases.get(key);
+    const previous = results.get(event.status);
+    results.set(event.status, {count:(previous?.count || 0) + 1, reason:event.reasonCode || previous?.reason});
+  }
+  if (!phases.size) return '';
+  return `<ol class="task-flow" aria-label="Các bước lượt ${escape(current.number)}">${[...phases.values()].map(phase => {
+    const marks = [...phase.results].map(([state, result]) => {
+      const [symbol, status] = markers[state];
+      const details = [result.count > 1 ? `${status} · ${result.count} lần` : status, result.reason].filter(Boolean).join(' · ');
+      return `<span class="timeline-mark ${escape(state)}" title="${escape(details)}" aria-label="${escape(details)}">${symbol}</span>`;
+    }).join('');
+    return `<li>${marks}<span>${escape(phase.label)}</span></li>`;
   }).join('')}</ol>`;
 }
 

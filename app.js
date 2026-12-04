@@ -1,6 +1,6 @@
 import {activeTasksFor,tasksFor,filtered,isGroupInvite,taskRoleId,reportResult,REPORT_RESULTS,inviteProgress,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=18';
 import {createShortlinksReport} from './shortlinks.js?v=1';
-import {renderFlow,renderTimeline,timeTag} from './task-timeline.js?v=3';
+import {renderFlow,renderTimeline,timeTag} from './task-timeline.js?v=4';
 const $=id=>document.getElementById(id), escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let report=null,config=null,busy=false,fetchFailed=false;
 const reportFilters = ['employee','role','group','action','task-status'];

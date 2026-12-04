@@ -75,4 +75,3 @@
   .timeline-events li { grid-template-columns:8.2rem .9rem minmax(0,1fr); gap:.25rem; }
   .timeline-events time { font-size:.67rem; }
 }
-
