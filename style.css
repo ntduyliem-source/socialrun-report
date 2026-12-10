@@ -75,3 +75,44 @@
   .timeline-events li { grid-template-columns:8.2rem .9rem minmax(0,1fr); gap:.25rem; }
   .timeline-events time { font-size:.67rem; }
 }
+
+.report-date-picker { display:flex; align-items:center; gap:.45rem; }
+.day-arrow { width:2.4rem; height:2.35rem; padding:0; border:1px solid var(--line); border-radius:.5rem;
+  background:var(--paper); color:var(--green); font-size:1.35rem; line-height:1; }
+.day-arrow:disabled { cursor:default; opacity:.42; }
+.schedule-report { display:grid; grid-template-columns:11rem minmax(0,1fr); align-items:start; gap:1rem; margin-top:1.5rem; }
+.schedule-report .log-section { margin-top:0; min-width:0; }
+.report-staff { display:flex; flex-direction:column; gap:.3rem; padding:.4rem; min-width:0; position:sticky; top:.75rem;
+  background:var(--paper); border:1px solid var(--line); border-radius:.65rem; }
+.report-staff button { display:flex; align-items:center; gap:.4rem; justify-content:space-between; min-height:2.3rem;
+  padding:.45rem .6rem; border:1px solid transparent; border-radius:.45rem; background:transparent; text-align:left;
+  color:inherit; font-size:.81rem; overflow-wrap:anywhere; }
+.report-staff button:hover { background:color-mix(in srgb,var(--paper),var(--green) 7%); }
+.report-staff button[aria-pressed="true"] { border-color:var(--green); color:var(--green); font-weight:650;
+  background:color-mix(in srgb,var(--paper),var(--green) 12%); }
+.report-staff button[data-running="true"]::after { content:''; width:.44rem; height:.44rem; flex:none; border-radius:50%; background:var(--green); }
+.report-controls { display:flex; align-items:center; justify-content:flex-end; gap:.55rem; }
+.schedule-report-table { min-width:38rem; }
+.schedule-report-table td.task-clock-cell { width:13.3rem; }
+.schedule-report-table .task-name > div { padding-left:0; }
+.report-clock { display:grid; grid-template-columns:3.5rem auto; align-items:baseline; gap:.25rem; white-space:nowrap; }
+.report-clock span,.secondary-clock,.task-target div { color:var(--muted); font-size:.73rem; }
+.report-clock time { font-variant-numeric:tabular-nums; }
+.secondary-clock { margin-top:.3rem; }
+.task-target { overflow-wrap:anywhere; }
+.task-target div { margin-top:.32rem; }
+.schedule-report-table .task-result { overflow-wrap:anywhere; }
+@media (max-width:840px) {
+  .schedule-report { grid-template-columns:minmax(0,1fr); gap:.65rem; }
+  .report-staff { flex-direction:row; position:static; overflow:auto; }
+  .report-staff button { flex:none; white-space:nowrap; }
+}
+@media (max-width:620px) {
+  .schedule-report-table { min-width:0; }
+  .schedule-report-table tr[data-id] { gap:.25rem .8rem; }
+  .schedule-report-table td.task-clock-cell { grid-column:1/-1; width:auto; padding-bottom:.35rem; }
+  .schedule-report-table .task-target { grid-column:1; }
+  .schedule-report-table .task-result { grid-column:2; }
+  .schedule-report-table .task-result .badge { white-space:normal; }
+  .report-clock { grid-template-columns:3.5rem max-content; }
+}

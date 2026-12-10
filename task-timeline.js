@@ -101,7 +101,9 @@ function attemptBody(attempt, data, sections, zone, facebookLink) {
     const link = links.get(id);
     const current = data.followProgress?.sourceId === id ? data.followProgress : null;
     const heading = `${timeTag(rows[0].startedAt, zone)} · ${escape(link?.postId || 'Link đang kiểm tra')}`;
-    const live = current && Number.isInteger(current.zeroInviteStreak) ?
+    const live = current && Number.isInteger(current.noInvitePeople) ?
+      `<p class="timeline-note">Đã đọc ${number(current.scannedPeople)}/${number(current.minimumScanDepth)} người · ${number(current.noInvitePeople)} người liên tiếp không có nút Invite</p>` :
+      current && Number.isInteger(current.zeroInviteStreak) ?
       `<p class="timeline-note">${number(current.zeroInviteStreak)}/${number(current.streakLimit)} lượt cuộn liên tiếp không mời được ai</p>` : '';
     return details(attempt.id + ':' + id, sections, heading,
       `<p class="timeline-note">${facebookLink(link?.url, link?.url ? 'Mở bài Facebook' : '')}</p>` + live + eventsList(rows, zone));

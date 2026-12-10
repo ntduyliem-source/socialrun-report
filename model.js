@@ -1,5 +1,5 @@
-export const DONE = new Set(['published', 'pending_approval', 'invited', 'boundary', 'surveyed', 'commented']);
-export const LABELS = {pending:'Chờ đến lượt',running:'Đang chạy',published:'Đã đăng',pending_approval:'Chờ duyệt',invited:'Đã mời',commented:'Đã đăng bình luận',failed:'Worker báo lỗi',partial:'Còn phần chưa thực hiện',unverified:'Thiếu biên nhận gửi',stopped:'Đã dừng',cancelled:'Đã hủy',skipped:'Đã qua giờ chạy',ignored:'Bỏ qua',boundary:'Đã chạy thử',surveyed:'Đã khảo sát'};
+export const DONE = new Set(['published', 'pending_approval', 'invited', 'boundary', 'surveyed', 'commented', 'meta_scheduled', 'done']);
+export const LABELS = {pending:'Chưa chạy',running:'Đang chạy',published:'Đã đăng',pending_approval:'Chờ duyệt',invited:'Đã mời',commented:'Đã đăng bình luận',meta_scheduled:'Đã đặt lịch trên Meta',done:'Đã hoàn tất',failed:'Worker báo lỗi',partial:'Còn phần chưa thực hiện',unverified:'Thiếu biên nhận gửi',stopped:'Đã dừng',cancelled:'Đã hủy',skipped:'Đã qua giờ chạy',ignored:'Bỏ qua',boundary:'Đã chạy thử',surveyed:'Đã khảo sát'};
 export const PLAN_LABELS = {planned:'Chưa bật',armed:'Đang chờ lịch',running:'Đang chạy',paused:'Tạm dừng',stopping:'Đang dừng',stopped:'Đã dừng',failed:'Đã kết thúc có lỗi',interrupted:'Bị gián đoạn',completed:'Đã kết thúc',completed_with_pending:'Còn việc chưa xong'};
 export const TASK_STATUSES = {
   done: {label:'Thành công', tone:'good'},
@@ -15,6 +15,7 @@ export const REPORT_RESULTS = {
 
 export function reportResult(task) {
   const execution = task.executionState || task.state;
+  if (task.version === 2 && ['unverified', 'stopped'].includes(execution)) return null;
   const ended = task.ownerClosed || task.state === 'ignored' || task.outcome?.code === 'SCHEDULE_DISPATCH_ENDED';
   if (!ended && ['pending', 'running', 'preparing'].includes(execution) && task.recovery?.state !== 'failed') return null;
 
@@ -40,6 +41,7 @@ export const TIMELINE_STATUSES = {
 
 export function timelineStatus(task) {
   const execution = task.executionState || task.state;
+  if (task.outcome?.kind === 'partial') return 'partial';
   if (task.ownerClosed || task.state === 'ignored' || execution === 'cancelled' || execution === 'skipped' || task.outcome?.code === 'SCHEDULE_DISPATCH_ENDED') return 'skipped';
   if (task.recovery?.state === 'accepted') return 'accepted';
   if (task.planState === 'stopping' && execution === 'running' || task.statusDetail?.startsWith('Đang dừng')) return 'stopped';
@@ -51,7 +53,7 @@ export function timelineStatus(task) {
   if (task.state === 'partial' || execution === 'partial') return 'partial';
   if (confirmed(task)) return 'done';
   if (execution === 'stopped') return 'stopped';
-  if (execution === 'pending' && task.planState === 'paused') return 'paused';
+  if (execution === 'pending' && (task.planState === 'paused' || task.queueState === 'paused')) return 'paused';
   if (taskStatus(task) === 'retry') return 'retry';
   return taskStatus(task) === 'waiting' ? 'queued' : 'failed';
 }
@@ -93,6 +95,16 @@ export function inviteProgress(task) {
   return {invited, requested:r?.requested ?? task.quantity ?? 0, verified,
     accepted:r?.confirmed ? r.acceptedSampleCount ?? Math.max(0, invited - verified) : 0};
 }
+export function surfaceInviteTotals(tasks) {
+  const totals = {};
+  for (const task of tasks) {
+    for (const [label, result] of [['Suite', task.suiteInvites], ['Log', task.logInvites]]) {
+      if (Number.isInteger(result?.verified)) totals[label] = (totals[label] ?? 0) + result.verified;
+    }
+  }
+  return totals;
+}
+
 export function confirmed(task) {
   if (incompleteFollow(task)) return false;
   return task.outcome?.kind === 'exhausted' || DONE.has(task.state) && (['boundary','surveyed'].includes(task.state) || task.receipt?.confirmed === true);
@@ -115,10 +127,19 @@ export function tasksFor(day) {
   return (day?.employees ?? []).flatMap(employee => employee.tasks.map(task => ({...task,
     ...(incompleteFollow(task) ? {state:'partial'} : followExhausted(task) ? {state:'invited',errorCode:''} : {}),
     employee:employee.employee, employeeId:employee.employeeId, planState:employee.state})))
-    .sort((a,b) => (a.queueOrder ?? Infinity) - (b.queueOrder ?? Infinity)
+    .sort((a,b) => (a.version === 2 && b.version === 2 ? Number(!a.scheduledAt) - Number(!b.scheduledAt) : 0)
+      || (a.queueOrder ?? Infinity) - (b.queueOrder ?? Infinity)
       || (a.scheduledAt || '').localeCompare(b.scheduledAt || '') || (a.position ?? 0) - (b.position ?? 0)
       || a.employee.localeCompare(b.employee));
 }
+export function scheduleDays(report) {
+  const days = new Map();
+  for (const [version, rows] of [['v1', report?.days], ['v2', report?.scheduleV2Days]]) {
+    for (const day of rows ?? []) days.set(day.date, {...days.get(day.date), [version]: day});
+  }
+  return days;
+}
+
 export function summary(tasks) {
   const statuses = tasks.map(taskStatus);
   return {total:tasks.length, done:statuses.filter(s => s === 'done').length,
