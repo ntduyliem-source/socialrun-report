@@ -100,11 +100,18 @@ function followExhausted(task) {
 const unreadOutcomes = new Set(['stuck_five_days', 'stuck_deferred', 'load_exhausted', 'end_unverified', 'invite_attempts_exhausted']);
 function incompleteFollow(task) {
   const progress = task.invitationProgress || task.receipt;
+  if (sharedQuotaReached(task)) return false;
   return task.action === 'invite_follow' && ['invited','partial'].includes(task.state)
     && progress?.verified < progress?.requested
     && (progress.unreadLinks > 0 || task.followLinks?.some(link => unreadOutcomes.has(link.outcome)));
 }
+export function sharedQuotaReached(task) {
+  const shared = task.receipt?.sharedQuota;
+  return task.action === 'invite_follow' && task.receipt?.confirmed === true &&
+    Number.isInteger(shared?.limit) && shared.limit > 0 && shared.confirmed >= shared.limit;
+}
 export function taskLabel(task) {
+  if (sharedQuotaReached(task)) return 'Đã đủ hạn mức chung trong ngày';
   if (incompleteFollow(task)) return 'Chưa kiểm hết người mời';
   if (task.outcome?.label) return task.outcome.label;
   if (followExhausted(task)) {

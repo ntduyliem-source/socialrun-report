@@ -1,6 +1,6 @@
-import {businessText,inviteScans,activeTasksFor,tasksFor,filtered,isGroupInvite,taskRoleId,reportResult,REPORT_RESULTS,LABELS as labels,scheduleDays,inviteProgress,surfaceInviteTotals,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=21';
+import {businessText,inviteScans,sharedQuotaReached,activeTasksFor,tasksFor,filtered,isGroupInvite,taskRoleId,reportResult,REPORT_RESULTS,LABELS as labels,scheduleDays,inviteProgress,surfaceInviteTotals,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=22';
 import {createShortlinksReport} from './shortlinks.js?v=1';
-import {renderFlow,renderTimeline,timeTag} from './task-timeline.js?v=5';
+import {renderFlow,renderTimeline,timeTag} from './task-timeline.js?v=6';
 const $=id=>document.getElementById(id), escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let report=null,config=null,busy=false,fetchFailed=false,onlyV2=false;
 const reportFilters = ['role','group','action','task-status'];
@@ -83,6 +83,7 @@ function scheduleBadge(task) {
   if (task.waiting) return {label:'Đang chờ khôi phục',tone:'warm'};
   if (task.queueState === 'paused') return {label:'Tạm dừng',tone:'warm'};
   if (task.action === 'invite_follow' && task.receipt?.confirmed && task.receipt.kind === 'invitation') {
+    if (sharedQuotaReached(task)) return {label:'Đủ hạn mức chung',tone:'good'};
     if (task.receipt.queueExhausted && task.receipt.shortfall > 0) return {label:'Hết nguồn có thể xử lý',tone:'warm'};
     if (task.receipt.verified >= task.receipt.requested) return {label:'Đủ chỉ tiêu',tone:'good'};
   }
@@ -192,10 +193,19 @@ function resultDetails(task) {
   if (progress) {
     const count = task.action === 'invite_follow' ? progress.verified : progress.invited;
     parts.push(n(count) + '/' + n(progress.requested) + ' lời mời');
-    if (progress.requested > count) parts.push('Còn thiếu ' + n(progress.requested - count));
+    if (progress.requested > count && !sharedQuotaReached(task)) parts.push('Còn thiếu ' + n(progress.requested - count));
     if (progress.unresolved > 0) parts.push(n(progress.unresolved) + ' lời mời đang xác minh');
     if (task.action === 'invite_follow') {
+      const shared = progress.sharedQuota || task.receipt?.sharedQuota;
+      if (shared) {
+        if (sharedQuotaReached(task) && shared.confirmed > count) {
+          parts.push('Các ca khác đã mời ' + n(shared.confirmed - count));
+        }
+        parts.push('Tổng Links trong ngày của ' + (task.roleKind === 'page' ? 'Page' : 'tài khoản') + ' này ' + n(shared.confirmed) + '/' + n(shared.limit));
+        if (shared.pending && !sharedQuotaReached(task)) parts.push('Đang giữ ' + n(shared.pending) + ' lượt chờ xác nhận');
+      }
       if (progress.excludedLinks) parts.push('Đã loại ' + n(progress.excludedLinks) + ' bài vì kẹt 5 vòng');
+      if (progress.deferredProfiles) parts.push('Giữ riêng ' + n(progress.deferredProfiles) + ' hồ sơ chưa phân biệt được với người đang chờ xác nhận');
       if (progress.pendingLinks) parts.push(n(progress.pendingLinks) + ' bài chờ duyệt');
       if (progress.rounds?.length) {
         const last = progress.rounds.at(-1);

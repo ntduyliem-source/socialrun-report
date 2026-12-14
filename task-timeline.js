@@ -1,4 +1,4 @@
-import {businessText} from './model.js?v=21';
+import {businessText} from './model.js?v=22';
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const number = value => value.toLocaleString('vi-VN');
 const zones = {'Asia/Ho_Chi_Minh':'Việt Nam', 'America/Halifax':'Halifax'};
