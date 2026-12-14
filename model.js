@@ -1,5 +1,32 @@
 export const DONE = new Set(['published', 'pending_approval', 'invited', 'boundary', 'surveyed', 'commented', 'meta_scheduled', 'done']);
-export const LABELS = {pending:'Chưa chạy',running:'Đang chạy',published:'Đã đăng',pending_approval:'Chờ duyệt',invited:'Đã mời',commented:'Đã đăng bình luận',meta_scheduled:'Đã đặt lịch trên Meta',done:'Đã hoàn tất',failed:'Worker báo lỗi',partial:'Còn phần chưa thực hiện',unverified:'Thiếu biên nhận gửi',stopped:'Đã dừng',cancelled:'Đã hủy',skipped:'Đã qua giờ chạy',ignored:'Bỏ qua',boundary:'Đã chạy thử',surveyed:'Đã khảo sát'};
+export const LABELS = {pending:'Chưa chạy',running:'Đang chạy',published:'Đã đăng',pending_approval:'Chờ duyệt',invited:'Đã mời',commented:'Đã đăng bình luận',meta_scheduled:'Đã đặt lịch trên Meta',done:'Đã hoàn tất',failed:'Bị gián đoạn',partial:'Còn phần chưa thực hiện',unverified:'Cần xác minh',stopped:'Đã dừng',cancelled:'Đã hủy',skipped:'Đã qua giờ chạy',ignored:'Bỏ qua',boundary:'Đã chạy thử',surveyed:'Đã khảo sát',paused:'Tạm dừng',waiting:'Chờ xử lý'};
+
+// Old snapshots may still contain internal identifiers. Never echo them in text or tooltips.
+export function businessText(value) {
+  const text = String(value || '').trim();
+  if (/WORK_DATE_CHANGED|QUOTA_DAY_ENDED/.test(text)) return 'Ca cũ đã dừng khi sang ngày. Số đã mời được giữ nguyên.';
+  if (/LOGIN_REQUIRED|FACEBOOK_CHECKPOINT/.test(text)) return 'Cần người phụ trách đăng nhập và xác minh tài khoản.';
+  if (/NETWORK_|_OFFLINE|_CONNECTION/.test(text)) return 'Mất kết nối. Cần kiểm tra mạng.';
+  if (/FOLLOW_COVERAGE|REACTION_|REACTOR_|FOLLOW_SOURCE/.test(text)) return 'Chưa đọc hết nguồn mời.';
+  if (/INVITE_UNKNOWN|_UNVERIFIED/.test(text)) return 'Cần đối chiếu kết quả trước khi tiếp tục.';
+  if (/\b[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+\b|\b\w+(?:Error|Exception)\b|Worker báo lỗi/.test(text))
+    return 'Công việc bị gián đoạn. Chưa xác định được nguyên nhân.';
+  return text;
+}
+
+export function inviteScans(rows) {
+  if (!Array.isArray(rows) || !rows.length) return [];
+  let total = 0;
+  return rows.map(row => {
+    const verified = Number.isInteger(row.verified) && row.verified >= 0 ? row.verified : null;
+    if (verified !== null && total !== null) total += verified;
+    if (row.state === 'missing') total = null;
+    if (Number.isInteger(row.cumulative) && row.cumulative >= 0) total = row.cumulative;
+    const status = row.state === 'pending' ? 'Chờ xác minh' : row.state === 'reading' ? 'Đang quét'
+      : row.state === 'done' && verified !== null ? '' : row.state === 'missing' ? 'Chưa lưu số từng lần' : 'Chưa lưu số liệu';
+    return {...row, status, count:status && !verified ? null : verified, total};
+  });
+}
 export const PLAN_LABELS = {planned:'Chưa bật',armed:'Đang chờ lịch',running:'Đang chạy',paused:'Tạm dừng',stopping:'Đang dừng',stopped:'Đã dừng',failed:'Đã kết thúc có lỗi',interrupted:'Bị gián đoạn',completed:'Đã kết thúc',completed_with_pending:'Còn việc chưa xong'};
 export const TASK_STATUSES = {
   done: {label:'Thành công', tone:'good'},
@@ -16,7 +43,8 @@ export const REPORT_RESULTS = {
 export function reportResult(task) {
   const execution = task.executionState || task.state;
   if (task.version === 2 && ['unverified', 'stopped'].includes(execution)) return null;
-  const ended = task.ownerClosed || task.state === 'ignored' || task.outcome?.code === 'SCHEDULE_DISPATCH_ENDED';
+  const ended = task.ownerClosed || task.state === 'ignored' || task.outcome?.scheduleEnded || task.outcome?.code === 'SCHEDULE_DISPATCH_ENDED';
+  if (task.waiting || ['paused','waiting'].includes(execution)) return null;
   if (!ended && ['pending', 'running', 'preparing'].includes(execution) && task.recovery?.state !== 'failed') return null;
 
   const surface = task.suiteInvites || task.logInvites;
@@ -41,8 +69,10 @@ export const TIMELINE_STATUSES = {
 
 export function timelineStatus(task) {
   const execution = task.executionState || task.state;
+  if (execution === 'paused') return 'paused';
+  if (task.waiting || execution === 'waiting') return 'retry';
   if (task.outcome?.kind === 'partial') return 'partial';
-  if (task.ownerClosed || task.state === 'ignored' || execution === 'cancelled' || execution === 'skipped' || task.outcome?.code === 'SCHEDULE_DISPATCH_ENDED') return 'skipped';
+  if (task.ownerClosed || task.state === 'ignored' || execution === 'cancelled' || execution === 'skipped' || task.outcome?.scheduleEnded || task.outcome?.code === 'SCHEDULE_DISPATCH_ENDED') return 'skipped';
   if (task.recovery?.state === 'accepted') return 'accepted';
   if (task.planState === 'stopping' && execution === 'running' || task.statusDetail?.startsWith('Đang dừng')) return 'stopped';
   if (execution === 'running' || execution === 'preparing') return 'running';
