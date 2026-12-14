@@ -1,4 +1,4 @@
-import {businessText,inviteScans,sharedQuotaReached,activeTasksFor,tasksFor,filtered,isGroupInvite,taskRoleId,reportResult,REPORT_RESULTS,LABELS as labels,scheduleDays,inviteProgress,surfaceInviteTotals,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=23';
+import {businessText,inviteScans,sharedQuotaReached,activeTasksFor,tasksFor,filtered,isGroupInvite,taskRoleId,reportResult,REPORT_RESULTS,LABELS as labels,scheduleDays,inviteProgress,surfaceInviteTotals,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=24';
 import {createShortlinksReport} from './shortlinks.js?v=1';
 import {renderFlow,renderTimeline,timeTag} from './task-timeline.js?v=6';
 const $=id=>document.getElementById(id), escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -80,6 +80,7 @@ function scheduledTimes(task) {
 function scheduleBadge(task) {
   if (task.version !== 2) return REPORT_RESULTS[reportResult(task)];
   const state = task.executionState || task.state;
+  if (task.scheduleEnded) return {label:'Đã dừng theo giờ kết thúc',tone:'warm'};
   if (task.waiting) return {label:'Đang chờ khôi phục',tone:'warm'};
   if (task.queueState === 'paused') return {label:'Tạm dừng',tone:'warm'};
   if (task.action === 'invite_follow' && task.receipt?.confirmed && task.receipt.kind === 'invitation') {
@@ -189,6 +190,8 @@ function scanTable(raw, {links=false, suite=false, planned=null, label='' }={}) 
 
 function resultDetails(task) {
   const parts = [], tables = [];
+  if (task.scheduleEndAt) parts.push('Giờ kết thúc ' + full(task.scheduleEndAt));
+  if (task.scheduleStoppedAt) parts.push('Đã dừng lúc ' + full(task.scheduleStoppedAt));
   const progress = inviteProgress(task);
   if (progress) {
     const count = task.action === 'invite_follow' ? progress.verified : progress.invited;
@@ -284,7 +287,7 @@ function renderLog(tasks) {
     let reason = '';
     if (task.waiting || ['bad','warm'].includes(result?.tone) || task.state === 'failed' || task.errorMessage) {
       const message = businessText(task.errorMessage || (task.errorCode ? task.errorCode : ''));
-      if (message) reason = '<div class="scan-note">' + escape(message) + '</div>';
+      if (message && !task.scheduleEnded) reason = '<div class="scan-note">' + escape(message) + '</div>';
       if (task.nextCheckAt) {
         const delayed = Date.parse(report.generatedAt) - Date.parse(task.nextCheckAt) > 120000;
         reason += delayed ? '<div>Chậm khôi phục. Lần kiểm tra đã hẹn lúc ' + timeTag(task.nextCheckAt, zone()) + '</div>'
@@ -511,7 +514,7 @@ function render() {
   setOptions($('role'), [...roleLabels.entries()].sort(alphabetical), 'Mọi Page / profile');
   setOptions($('action'), Object.entries(taskTypes), 'Mọi loại công việc');
   setOptions($('task-status'), [...Object.entries(REPORT_RESULTS).map(([id, state]) => [id, state.label]),
-    ['queue:running','Đang chạy'], ['queue:queued','Chưa chạy'], ['queue:unverified','Cần đối chiếu'], ['queue:paused','Tạm dừng']], 'Mọi trạng thái');
+    ['queue:running','Đang chạy'], ['queue:queued','Chưa chạy'], ['queue:unverified','Cần đối chiếu'], ['queue:paused','Tạm dừng'], ['queue:stopped','Đã dừng']], 'Mọi trạng thái');
   const groupLabels = new Map(tasks.map(t=>[t.group||(t.action==='wall_post'?'Wall':t.action==='story'?'Story':t.label),t.groupContentMissing]));
   setOptions($('group'),[...groupLabels.keys()].sort().map(g=>[g,g+(groupLabels.get(g)?' · Chưa gán kho content':'')]),'Mọi nơi đăng');
   renderLog(tasks);renderZazzle();shortlinks.render();syncStatus();

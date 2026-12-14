@@ -69,6 +69,7 @@ export const TIMELINE_STATUSES = {
 };
 
 export function timelineStatus(task) {
+  if (task.scheduleEnded) return 'stopped';
   const execution = task.executionState || task.state;
   if (execution === 'paused') return 'paused';
   if (task.waiting || execution === 'waiting') return 'retry';
@@ -112,6 +113,7 @@ export function sharedQuotaReached(task) {
     Number.isInteger(shared?.limit) && shared.limit > 0 && shared.confirmed >= shared.limit;
 }
 export function taskLabel(task) {
+  if (task.scheduleEnded) return 'Đã dừng theo giờ kết thúc';
   if (sharedQuotaReached(task)) return 'Đã đủ chỉ tiêu Links trong ngày';
   if (incompleteFollow(task)) return 'Chưa kiểm hết người mời';
   if (task.outcome?.label) return task.outcome.label;
@@ -148,6 +150,7 @@ export function confirmed(task) {
   return task.outcome?.kind === 'exhausted' || DONE.has(task.state) && (['boundary','surveyed'].includes(task.state) || task.receipt?.confirmed === true);
 }
 export function taskStatus(task) {
+  if (task.scheduleEnded) return 'stopped';
   if (confirmed(task)) return 'done';
   if (task.reportStatus === TASK_STATUSES.retry.label) return 'retry';
   if (task.reportStatus === TASK_STATUSES.failed.label || incompleteFollow(task)) return 'failed';
