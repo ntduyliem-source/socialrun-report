@@ -1,4 +1,4 @@
-import {businessText,inviteScans,sharedQuotaReached,activeTasksFor,tasksFor,filtered,isGroupInvite,taskRoleId,reportResult,REPORT_RESULTS,LABELS as labels,scheduleDays,inviteProgress,surfaceInviteTotals,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=22';
+import {businessText,inviteScans,sharedQuotaReached,activeTasksFor,tasksFor,filtered,isGroupInvite,taskRoleId,reportResult,REPORT_RESULTS,LABELS as labels,scheduleDays,inviteProgress,surfaceInviteTotals,ZAZZLE_STATES,zazzlePeriod,SALE_STATES,zazzleSales} from './model.js?v=23';
 import {createShortlinksReport} from './shortlinks.js?v=1';
 import {renderFlow,renderTimeline,timeTag} from './task-timeline.js?v=6';
 const $=id=>document.getElementById(id), escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -83,7 +83,7 @@ function scheduleBadge(task) {
   if (task.waiting) return {label:'Đang chờ khôi phục',tone:'warm'};
   if (task.queueState === 'paused') return {label:'Tạm dừng',tone:'warm'};
   if (task.action === 'invite_follow' && task.receipt?.confirmed && task.receipt.kind === 'invitation') {
-    if (sharedQuotaReached(task)) return {label:'Đủ hạn mức chung',tone:'good'};
+    if (sharedQuotaReached(task)) return {label:'Đủ chỉ tiêu Links trong ngày',tone:'good'};
     if (task.receipt.queueExhausted && task.receipt.shortfall > 0) return {label:'Hết nguồn có thể xử lý',tone:'warm'};
     if (task.receipt.verified >= task.receipt.requested) return {label:'Đủ chỉ tiêu',tone:'good'};
   }
@@ -184,7 +184,7 @@ function scanTable(raw, {links=false, suite=false, planned=null, label='' }={}) 
       '</th><td>' + count + status + channels + '</td><td>' + (row.total === null || (row.count === null && !row.total) ? '—' : n(row.total)) + '</td></tr>';
   }).join('');
   return '<details class="scan-list" data-section="' + escape(label) + '"' + (openedSections.get(label) ? ' open' : '') + '><summary>' + summary + completion + extra +
-    '</summary><table><thead><tr><th>Lượt</th><th>' + (suite ? 'Bấm gửi' : 'Mời thêm') + '</th><th>Lũy kế</th></tr></thead><tbody>' + body + '</tbody></table>' + remaining + '</details>';
+    '</summary><table><thead><tr><th>Lượt</th><th>' + (links ? 'Mời thêm' : 'Bấm gửi thêm') + '</th><th>Lũy kế</th></tr></thead><tbody>' + body + '</tbody></table>' + remaining + '</details>';
 }
 
 function resultDetails(task) {
@@ -217,11 +217,11 @@ function resultDetails(task) {
   for (const [label, result] of [['Suite', task.suiteInvites], ['Log', task.logInvites]]) {
     if (!Number.isInteger(result?.verified)) continue;
     const suite = label === 'Suite';
-    parts.push(label + ' · ' + (suite ? 'Đã bấm gửi cho ' : 'Đã mời ') + n(result.verified) + ' người');
+    parts.push(label + ' · Đã bấm gửi cho ' + n(result.verified) + ' người');
     if (suite) parts.push('Cảm xúc ' + n(result.reactions) + ' · Bình luận ' + n(result.comments));
     if (result.unknownBatches > 0) parts.push(n(result.unknownBatches) + ' lô chưa rõ kết quả');
     if (result.unverifiedSelected > 0) parts.push(n(result.unverifiedSelected) + ' lời mời đang chờ xác nhận');
-    if (result.refreshes) parts.push('Đã mở lại danh sách ' + n(result.refreshes) + ' lần');
+    if (result.refreshes) parts.push('Đã làm mới ' + n(result.refreshes) + ' lần');
     tables.push(scanTable(result.scans,{suite,planned:result.plannedRefreshes,label:task.id+'-'+label}));
   }
   const link = task.receipt?.url ? facebookLink(task.receipt.url, 'Mở bài') : '';
@@ -259,7 +259,7 @@ function renderLog(tasks) {
     const first = scans.filter(s=>s.number === 0).reduce((sum,s)=>sum+s.verified,0);
     const hint = known ? 'Lần đầu ' + n(first) + ' · Làm mới +' + n(totals[label] - first)
       : scans.some(s=>['reading','pending'].includes(s.state)) ? 'Đang cập nhật kết quả' : 'Thiếu chi tiết từng lần';
-    metrics.push('<div><span>' + label + (label==='Suite' ? ' · Đã bấm gửi' : ' · Đã mời') + '</span><strong>' +
+    metrics.push('<div><span>' + label + ' · Đã bấm gửi' + '</span><strong>' +
       n(totals[label]) + '</strong><span>' + hint + '</span></div>');
   }
   $('log-count').textContent = taskCount + ' công việc';
@@ -282,7 +282,7 @@ function renderLog(tasks) {
       ? `<button class="text-button task-more" type="button" data-expand-task="${id}" aria-expanded="${isOpen}" aria-controls="detail-${id}">
           ${isOpen ? 'Thu gọn' : 'Chi tiết'} ${n(task.attempts)} phiên</button>` : '';
     let reason = '';
-    if (task.waiting || ['bad','warm'].includes(result?.tone) || task.state === 'failed') {
+    if (task.waiting || ['bad','warm'].includes(result?.tone) || task.state === 'failed' || task.errorMessage) {
       const message = businessText(task.errorMessage || (task.errorCode ? task.errorCode : ''));
       if (message) reason = '<div class="scan-note">' + escape(message) + '</div>';
       if (task.nextCheckAt) {

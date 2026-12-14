@@ -4,6 +4,7 @@ export const LABELS = {pending:'Chưa chạy',running:'Đang chạy',published:'
 // Old snapshots may still contain internal identifiers. Never echo them in text or tooltips.
 export function businessText(value) {
   const text = String(value || '').trim();
+  if (text === 'FOLLOW_SUITE_LIMIT_1000') return 'Đã dừng Suite vì Facebook báo giới hạn 1.000 lượt mời trong 24 giờ. Ca này sẽ không tự chạy lại.';
   if (/WORK_DATE_CHANGED|QUOTA_DAY_ENDED/.test(text)) return 'Ca cũ đã dừng khi sang ngày. Số đã mời được giữ nguyên.';
   if (/LOGIN_REQUIRED|FACEBOOK_CHECKPOINT/.test(text)) return 'Cần người phụ trách đăng nhập và xác minh tài khoản.';
   if (/NETWORK_|_OFFLINE|_CONNECTION/.test(text)) return 'Mất kết nối. Cần kiểm tra mạng.';
@@ -111,7 +112,7 @@ export function sharedQuotaReached(task) {
     Number.isInteger(shared?.limit) && shared.limit > 0 && shared.confirmed >= shared.limit;
 }
 export function taskLabel(task) {
-  if (sharedQuotaReached(task)) return 'Đã đủ hạn mức chung trong ngày';
+  if (sharedQuotaReached(task)) return 'Đã đủ chỉ tiêu Links trong ngày';
   if (incompleteFollow(task)) return 'Chưa kiểm hết người mời';
   if (task.outcome?.label) return task.outcome.label;
   if (followExhausted(task)) {
